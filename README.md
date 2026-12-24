@@ -1,4 +1,4 @@
-# Silt 2
+# Silt
 
 A Mac disk cleaner that explains what everything is before you remove it.
 
