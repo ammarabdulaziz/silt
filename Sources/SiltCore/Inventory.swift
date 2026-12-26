@@ -7,7 +7,7 @@ public struct Item: Identifiable, Hashable, Sendable {
     public var title: String
     public var category: Category
     /// Everything inside.
-    public let bytes: Int64
+    public internal(set) var bytes: Int64
     /// `bytes` without the items listed separately beneath it.
     public var ownBytes: Int64
     public var changed: Date?
@@ -32,6 +32,10 @@ public struct Item: Identifiable, Hashable, Sendable {
     public var family: String?
     /// Set on files picked one by one from the same folder, so the lists can show them as one line.
     public var batch: String?
+    /// False for a shelf such as the camera folder, where you pick single things instead.
+    public var whole = true
+    /// It may go onto the list in one piece.
+    public var canGo: Bool { verdict != .keep && whole }
 
     public init(path: String, title: String, category: Category, bytes: Int64, ownBytes: Int64, changed: Date? = nil, verdict: Verdict, what: String, effect: String) {
         self.path = path; self.title = title; self.category = category; self.bytes = bytes; self.ownBytes = ownBytes
@@ -60,6 +64,12 @@ public struct Inventory: @unchecked Sendable {
     public var home = ""
     /// Copies of itself that Chrome left in a hidden macOS folder. A restart clears them.
     public var chromeCopies = 0
+    /// Set when this is a phone and not the Mac.
+    public var phone: PhoneFiles?
+    /// Large single files the lists fold into a shelf. The AI should still know them.
+    public var also: [Item] = []
+    /// Lines worth telling the AI that no single item shows.
+    public var facts: [String] = []
 
     public var free: Int64 { total - used }
     public func bytes(_ c: Category) -> Int64 {
@@ -85,7 +95,19 @@ public struct Inventory: @unchecked Sendable {
         }
     }
     public func node(_ path: String) -> Node? { roots.lazy.compactMap { $0.find(path) }.first }
-    public func short(_ path: String) -> String { path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path }
+    public func fileID(_ path: String) -> FileID? { phone.map { $0.id(path) } ?? FileID.of(path) }
+    /// The way back from `short`.
+    public func full(_ p: String) -> String {
+        guard phone != nil else { return p.hasPrefix("~") ? home + p.dropFirst() : p }
+        if p == "All apps" { return PhoneRules.caches }
+        if p == "Phone" || p.hasPrefix("Phone/") { return home + p.dropFirst(5) }
+        if p == "/sdcard" || p.hasPrefix("/sdcard/") { return home + p.dropFirst(7) }
+        return p.hasPrefix("/") || p.hasPrefix(PhoneRules.apps + "/") ? p : PhoneRules.apps + "/" + p
+    }
+    public func short(_ path: String) -> String {
+        if phone != nil { return path == PhoneRules.caches ? "All apps" : path == home ? "Phone" : path.hasPrefix(home + "/") ? "Phone" + path.dropFirst(home.count) : path.hasPrefix(PhoneRules.apps + "/") ? String(path.dropFirst(PhoneRules.apps.count + 1)) : path }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
 }
 
 public enum Survey {
@@ -150,6 +172,10 @@ struct Sorter {
 
     struct Pattern { let rule: Int; let parts: [String] }
     struct State { let pattern: Int; let depth: Int; let star: String? }
+    /// How to tell a file from another one put in its place later.
+    var ids: (String) -> FileID? = FileID.of
+    /// Folders that only hold unrelated things.
+    var shelves = Survey.personalFolders
     static let patterns: [Pattern] = Knowledge.rules.enumerated().flatMap { i, r in r.paths.map { Pattern(rule: i, parts: $0.split(separator: "/").map(String.init)) } }
 
     init(home: String, apps: [InstalledApp]) { self.home = home; self.apps = apps }
@@ -182,15 +208,15 @@ struct Sorter {
         }
     }
 
-    private func item(_ n: Node, title: String, _ c: Category, _ v: Verdict, what: String, effect: String) -> Item {
+    func item(_ n: Node, title: String, _ c: Category, _ v: Verdict, what: String, effect: String) -> Item {
         var i = Item(path: n.path, title: title, category: c, bytes: n.size, ownBytes: n.size, changed: n.changedDate, verdict: v, what: what, effect: effect)
         i.isFolder = n.isDir
         return i
     }
-    private mutating func add(_ i: Item) { var i = i; i.fileID = FileID.of(i.path); items.append(i) }
+    mutating func add(_ i: Item) { var i = i; i.fileID = ids(i.path); items.append(i) }
 
     /// Adds `i` after giving anything found by `inside` its own line beneath it.
-    private mutating func add(_ i: Item, inside: (inout Sorter) -> Void) {
+    mutating func add(_ i: Item, inside: (inout Sorter) -> Void) {
         let mark = items.count
         inside(&self)
         var i = i
@@ -327,7 +353,7 @@ struct Sorter {
 
     // MARK: The user's own folders
 
-    private mutating func personal(_ n: Node, depth: Int) {
+    mutating func personal(_ n: Node, depth: Int) {
         let ext = (n.name as NSString).pathExtension.lowercased()
         let packaged = n.isDir && Scanner.packages.contains(ext)
         guard n.isDir, !packaged else {
@@ -341,12 +367,12 @@ struct Sorter {
             return
         }
         // A folder holding several projects is a shelf, not a project, unless it is a repository itself.
-        let shelves = n.children.filter { $0.hasProject || $0.marks.isProject }.count
-        if n.marks.isProject && (n.marks.contains(.git) || shelves < 3) {
+        let several = n.children.filter { $0.hasProject || $0.marks.isProject }.count
+        if n.marks.isProject && (n.marks.contains(.git) || several < 3) {
             if n.size >= 5_000_000 { project(n) } else { small[.projects, default: 0] += n.size }
             return
         }
-        if n.hasProject || (depth == 0 && Survey.personalFolders.contains(n.name)) || (n.size > 8_000_000_000 && depth < 3) {
+        if n.hasProject || (depth == 0 && shelves.contains(n.name)) || (n.size > 8_000_000_000 && depth < 3) {
             for c in n.children { personal(c, depth: depth + 1) }
             small[Category.of(n.children.isEmpty ? n.mainKind : nil), default: 0] += n.small
             return

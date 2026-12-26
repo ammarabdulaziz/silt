@@ -85,10 +85,10 @@ public enum Remover {
 }
 
 public enum Ledger {
-    static var file: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Silt/removed.json") }
-    public static func load() -> [Removal] { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Removal].self, from: $0) } ?? [] }
-    public static func save(_ r: [Removal]) {
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(r).write(to: file, options: .atomic)
+    static func file(_ phone: String?) -> URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Silt/removed\(phone.map { "-" + $0 } ?? "").json") }
+    public static func load(_ phone: String? = nil) -> [Removal] { (try? Data(contentsOf: file(phone))).flatMap { try? JSONDecoder().decode([Removal].self, from: $0) } ?? [] }
+    public static func save(_ r: [Removal], _ phone: String? = nil) {
+        try? FileManager.default.createDirectory(at: file(phone).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(r).write(to: file(phone), options: .atomic)
     }
 }

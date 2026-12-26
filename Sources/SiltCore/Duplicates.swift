@@ -19,7 +19,13 @@ public struct TwinGroup: Identifiable, Sendable {
 }
 
 public enum Duplicates {
-    public static func find(in home: Node, minimum: Int64 = 250_000, excluding: Set<String> = [], progress: @escaping (Double) -> Void = { _ in }) -> [TwinGroup] {
+    /// How to read contents. A phone does its own reading, so nothing is copied over the cable.
+    public struct Reader: Sendable {
+        var edges: @Sendable ([String]) -> [String?], full: @Sendable ([String]) -> [String?], folders: @Sendable ([String]) -> [String?]
+        public static let mac = Reader(edges: { parallel($0, width: 6) { digest($0, edgesOnly: true) } }, full: { parallel($0, width: 4) { digest($0, edgesOnly: false) } }, folders: { parallel($0, width: 4) { folderDigest($0) } })
+    }
+
+    public static func find(in home: Node, reader: Reader = .mac, minimum: Int64 = 250_000, excluding: Set<String> = [], progress: @escaping (Double) -> Void = { _ in }) -> [TwinGroup] {
         // Whole folders first: one line for a copied folder beats a thousand for its files.
         var bySignature: [UInt64: [Node]] = [:]
         var files: [Int64: [Node]] = [:]
@@ -40,15 +46,15 @@ public enum Duplicates {
         let paired = Set(folders.joined().map { ObjectIdentifier($0) })
         folders = folders.map { $0.filter { n in var p = n.parent; while let x = p { if paired.contains(ObjectIdentifier(x)) { return false }; p = x.parent }; return true } }.filter { $0.count > 1 }
 
-        var out = split(folders, width: 4) { folderDigest($0.path) }.map { group($0, isFolder: true) }
+        var out = split(folders, reader.folders).map { group($0, isFolder: true) }
         let covered = Set(out.flatMap(\.paths))
         func isCovered(_ n: Node) -> Bool { var p = n.parent; while let x = p { if covered.contains(x.path) { return true }; p = x.parent }; return false }
 
         progress(0.3)
         let same = files.values.filter { $0.count > 1 }.map { $0.filter { !isCovered($0) } }.filter { $0.count > 1 }
-        let likely = split(same, width: 6) { digest($0.path, edgesOnly: true) }
+        let likely = split(same, reader.edges)
         progress(0.6)
-        for g in split(likely, width: 4, { digest($0.path, edgesOnly: false) }) {
+        for g in split(likely, reader.full) {
             // Copies made by Finder share their storage until one is edited, so removing one frees nothing.
             var seen = Set<UInt64>(), real: [Node] = []
             for n in g { if let c = cloneID(n.path) { if seen.insert(c).inserted { real.append(n) } } else { real.append(n) } }
@@ -69,16 +75,17 @@ public enum Duplicates {
     static func clutter(_ path: String) -> Int {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
         var s = path.split(separator: "/").count
-        if path.contains("/Downloads/") { s += 40 }
+        if path.contains("/Downloads/") || path.contains("/Download/") { s += 40 }
+        if path.contains("/Android/media/") { s += 50 }
         if name.range(of: #"(\(\d+\)|\bcopy( \d+)?|[ _-]\d)$"#, options: .regularExpression) != nil { s += 60 }
         if path.lowercased().contains("backup") || path.lowercased().contains("archive") { s += 15 }
         return s
     }
 
     /// Splits each group into subgroups with equal keys, dropping anything alone or unreadable.
-    private static func split(_ groups: [[Node]], width: Int, _ key: @escaping (Node) -> String?) -> [[Node]] {
+    private static func split(_ groups: [[Node]], _ read: ([String]) -> [String?]) -> [[Node]] {
         let flat = groups.enumerated().flatMap { i, g in g.map { (i, $0) } }
-        let keys = parallel(flat, width: width) { key($0.1) }
+        let keys = read(flat.map { $0.1.path })
         var out: [String: [Node]] = [:]
         for (k, f) in zip(keys, flat) { if let k { out["\(f.0)|\(k)", default: []].append(f.1) } }
         return out.values.filter { $0.count > 1 }

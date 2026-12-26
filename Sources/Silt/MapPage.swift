@@ -27,13 +27,15 @@ struct MapPage: View {
         } else { ScrollView { Scanning().padding(28) } }
     }
 
+    var homeName: String { m.onPhone ? "Phone storage" : "Home" }
+
     func crumbs(_ here: String, _ inv: Inventory) -> some View {
         let root = inv.roots.first { here == $0.name || here.hasPrefix($0.name + "/") }?.name ?? inv.home
         let parts = here == root ? [] : here.dropFirst(root.count + 1).split(separator: "/").map(String.init)
         return HStack(spacing: 6) {
-            Menu(root == inv.home ? "Home" : root == "/Applications" ? "Applications" : root) {
-                Button("Home") { m.mapPath = nil }
-                ForEach(inv.roots.dropFirst().filter { $0.size > 500_000_000 }, id: \.name) { r in Button("\(r.name)  \(r.size.sizeText)") { m.mapPath = r.name } }
+            Menu(root == inv.home ? homeName : root == "/Applications" ? "Applications" : root == PhoneRules.apps ? "Apps" : root) {
+                Button(homeName) { m.mapPath = nil }
+                ForEach(inv.roots.dropFirst().filter { $0.size > 500_000_000 }, id: \.name) { r in Button("\(r.name == PhoneRules.apps ? "Apps" : r.name)  \(r.size.sizeText)") { m.mapPath = r.name } }
             }.menuStyle(.button).fixedSize()
             ForEach(Array(parts.enumerated()), id: \.offset) { n, p in
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -57,8 +59,8 @@ struct MapPage: View {
         var out: [Tile] = [], rest = n.small, count = n.smallCount
         for c in n.children {
             if out.count >= 48 || c.size < n.size / 600 { rest += c.size; count += 1; continue }
-            let cat = weight[c.name]?.max { $0.value < $1.value }?.key ?? above?.category ?? .documents
-            out.append(Tile(id: c.name, name: c.name, bytes: c.size, node: c, path: here + "/" + c.name, category: cat, inner: c.children.prefix(9).map { ($0.name, $0.size) }))
+            let cat = weight[c.name]?.max { $0.value < $1.value }?.key ?? above?.category ?? (here == PhoneRules.apps ? .apps : .documents)
+            out.append(Tile(id: c.name, name: here == PhoneRules.apps ? near.first { $0.path == here + "/" + c.name }?.title ?? c.name : c.name, bytes: c.size, node: c, path: here + "/" + c.name, category: cat, inner: c.children.prefix(9).map { ($0.name, $0.size) }))
         }
         if rest > n.size / 600 { out.append(Tile(id: "\0rest", name: "\(count.formatted()) smaller things", bytes: rest, node: nil, path: here, category: .system, inner: [])) }
         return out.sorted { $0.bytes > $1.bytes }
@@ -130,7 +132,7 @@ struct TileView: View {
         .onTapGesture(count: 2, perform: open)
         .simultaneousGesture(TapGesture().onEnded { if tile.node != nil { m.focus(path: tile.path) } })
         .help("\(tile.name), \(tile.bytes.sizeText)")
-        .accessibilityElement().accessibilityLabel("\(tile.name), \(tile.bytes.sizeText), \(tile.category.rawValue)").accessibilityAddTraits(.isButton)
+        .accessibilityElement().accessibilityLabel("\(tile.name), \(tile.bytes.sizeText), \(tile.category.name(m.onPhone))").accessibilityAddTraits(.isButton)
         .accessibilityAction { if tile.node != nil { m.focus(path: tile.path) } }.accessibilityAction(named: "Go inside", open)
     }
 }

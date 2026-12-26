@@ -9,11 +9,11 @@ struct Overview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 14) {
-                    PageTitle(title: "\(m.disk.free.sizeText) free", detail: "of \(m.disk.total.sizeText) on this Mac")
+                    PageTitle(title: "\(m.disk.free.sizeText) free", detail: "of \(m.disk.total.sizeText) on \(m.deviceName)")
                     if let inv = m.inv { DiskBand(inv: inv) }
                 }
                 if let inv = m.inv {
-                    AskField(prompt: "Ask about your disk, or say how much space you need")
+                    AskField(prompt: "Ask about your \(m.onPhone ? "phone" : "disk"), or say how much space you need")
                     if !inv.fullAccess { AccessNote() }
                     decide
                     suggestions
@@ -48,9 +48,9 @@ struct Overview: View {
     @ViewBuilder var suggestions: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(m.plan == nil ? "Good places to start" : "Claude's plan for this Mac").font(.title2.bold())
+                Text(m.plan == nil ? "Good places to start" : "Claude's plan for \(m.here)").font(.title2.bold())
                 Spacer()
-                if m.planning { ProgressView().controlSize(.small); Text("Claude is writing a plan for this Mac").foregroundStyle(.secondary) }
+                if m.planning { ProgressView().controlSize(.small); Text("Claude is writing a plan for \(m.here)").foregroundStyle(.secondary) }
                 else if m.kind == .claude { Button(m.plan == nil ? "Ask Claude for a plan" : "New plan") { Task { await m.makePlan() } }.controlSize(.small) }
             }
             if let e = m.planError { Text(e).foregroundStyle(.secondary) }
@@ -118,30 +118,51 @@ struct DiskBand: View {
                         Button { m.page = .category(c) } label: {
                             c.color.overlay(alignment: .bottomLeading) {
                                 if w > 46 {
-                                    VStack(alignment: .leading, spacing: 0) { Text(c.rawValue).fontWeight(.semibold); Text(b.sizeText).opacity(0.85).monospacedDigit() }
+                                    VStack(alignment: .leading, spacing: 0) { Text(c.name(m.onPhone)).fontWeight(.semibold); Text(b.sizeText).opacity(0.85).monospacedDigit() }
                                         .font(.system(size: 11)).fontWidth(.condensed).foregroundStyle(.white).lineLimit(1).padding(7)
                                 }
                             }.brightness(over == c ? 0.08 : 0)
                         }
                         .buttonStyle(.plain).frame(width: w).onHover { over = $0 ? c : (over == c ? nil : over) }
-                        .accessibilityLabel("\(c.rawValue), \(b.sizeText)")
+                        .accessibilityLabel("\(c.name(m.onPhone)), \(b.sizeText)")
                     }
                     Rectangle().fill(.quaternary).accessibilityLabel("Free, \(m.disk.free.sizeText)")
                 }
             }
             .frame(height: 64).clipShape(RoundedRectangle(cornerRadius: 8))
-            Text(over.map { "\($0.rawValue): \(inv.bytes($0).sizeText)" } ?? "Point at a color to see what it is. Click to open it.").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            Text(over.map { "\($0.name(m.onPhone)): \(inv.bytes($0).sizeText)" } ?? "Point at a color to see what it is. Click to open it.").font(.callout).foregroundStyle(.secondary).monospacedDigit()
         }
     }
 }
 
+private struct PickPhone: EnvironmentKey { static let defaultValue: () -> Void = {} }
+extension EnvironmentValues {
+    /// Switches the window to the phone's side.
+    var pickPhone: () -> Void { get { self[PickPhone.self] } set { self[PickPhone.self] = newValue } }
+}
+
+/// Progress while a scan runs. Before that, the button that starts one.
 struct Scanning: View {
     @EnvironmentObject var m: Model
-    var body: some View {
+    @Environment(\.pickPhone) private var pickPhone
+    var body: some View { if m.scanning { progress } else { ask } }
+
+    var ask: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Nothing scanned yet").font(.title3.bold())
+            Text("A scan measures every file, takes about a minute and changes nothing. After it, you see what takes space here.").foregroundStyle(.secondary).frame(maxWidth: 560, alignment: .leading)
+            HStack(spacing: 10) {
+                Button("Scan this Mac") { m.scan() }.buttonStyle(.borderedProminent)
+                Button("Scan my phone") { pickPhone() }
+            }.controlSize(.large)
+        }.padding(.top, 12)
+    }
+
+    var progress: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ProgressView(value: min(Double(m.bytesSeen), Double(m.disk.total - m.disk.free)), total: Double(max(m.disk.total - m.disk.free, 1)))
-            Text("Looking at every file").font(.title3.bold())
-            Text("\(m.filesSeen.formatted()) files, \(m.bytesSeen.sizeText) so far. This takes about a minute. Nothing is changed.").foregroundStyle(.secondary).monospacedDigit()
+            if m.onPhone { ProgressView().progressViewStyle(.linear) } else { ProgressView(value: min(Double(m.bytesSeen), Double(m.disk.total - m.disk.free)), total: Double(max(m.disk.total - m.disk.free, 1))) }
+            Text(m.onPhone ? "Looking at every file and app" : "Looking at every file").font(.title3.bold())
+            Text("\(m.filesSeen.formatted()) files, \(m.bytesSeen.sizeText) so far. This takes \(m.onPhone ? "less than" : "about") a minute. Nothing is changed.").foregroundStyle(.secondary).monospacedDigit()
         }.padding(.top, 12)
     }
 }
@@ -181,13 +202,14 @@ struct AskField: View {
 
 struct AskPage: View {
     @EnvironmentObject var m: Model
-    let ideas = ["Free 30 GB without touching my projects or chats", "What is the biggest thing I have forgotten about?", "What is inside .t3 and can any of it go?", "Which AI models do I have more than once?", "What did I download this year and never open?"]
+    var ideas: [String] { m.onPhone ? ["Free 20 GB without touching my photos or chats", "Which apps have I stopped using?", "Which year of camera videos takes the most space?", "What did I download and forget about?", "What in WhatsApp can go?"] : mac }
+    let mac = ["Free 30 GB without touching my projects or chats", "What is the biggest thing I have forgotten about?", "What is inside .t3 and can any of it go?", "Which AI models do I have more than once?", "What did I download this year and never open?"]
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
-                        PageTitle(title: "Ask", detail: m.kind == .off ? "Choose an AI in Settings to ask questions." : "Answers come from \(m.engineLabel), using the names, sizes and dates on this Mac. It can suggest things. It can't remove them.")
+                        PageTitle(title: "Ask", detail: m.kind == .off ? "Choose an AI in Settings to ask questions." : "Answers come from \(m.engineLabel), using the names, sizes and dates on \(m.here). It can suggest things. It can't remove them.")
                         if m.turns.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(ideas, id: \.self) { i in
@@ -201,7 +223,7 @@ struct AskPage: View {
                 }
                 .onChange(of: m.turns.count) { if let l = m.turns.last { withAnimation { reader.scrollTo(l.id, anchor: .top) } } }
             }
-            AskField(prompt: m.turns.isEmpty ? "Ask about your disk" : "Ask a follow-up").padding(.horizontal, 28).padding(.vertical, 14).frame(maxWidth: 900)
+            AskField(prompt: m.turns.isEmpty ? "Ask about your \(m.onPhone ? "phone" : "disk")" : "Ask a follow-up").padding(.horizontal, 28).padding(.vertical, 14).frame(maxWidth: 900)
         }
     }
 }
@@ -215,7 +237,7 @@ struct TurnView: View {
             if let r = turn.reply {
                 Text(r.text).font(.title3).lineSpacing(3).frame(maxWidth: 680, alignment: .leading).textSelection(.enabled)
                 if !r.items.isEmpty {
-                    let can = r.items.filter { $0.verdict != .keep }
+                    let can = r.items.filter(\.canGo)
                     HStack {
                         Text("\(r.items.count) thing\(r.items.count == 1 ? "" : "s"), \(r.items.reduce(Int64(0)) { $0 + $1.bytes }.sizeText)").font(.headline).monospacedDigit()
                         Spacer()
@@ -225,7 +247,7 @@ struct TurnView: View {
                 }
             } else if let e = turn.error {
                 HStack { Text(e).foregroundStyle(.secondary); Button("Try again") { m.ask(turn.question) } }
-            } else { HStack { ProgressView().controlSize(.small); Text("Looking through your disk").foregroundStyle(.secondary) } }
+            } else { HStack { ProgressView().controlSize(.small); Text("Looking through your \(m.onPhone ? "phone" : "disk")").foregroundStyle(.secondary) } }
         }
     }
 }
@@ -247,7 +269,7 @@ struct CategoryPage: View {
             let rows = groups(inv)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageTitle(title: category.rawValue, detail: about(inv)) { Text(inv.bytes(category).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit() }
+                    PageTitle(title: category.name(m.onPhone), detail: about(inv)) { Text(inv.bytes(category).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit() }
                     HStack {
                         TextField("Find in this list", text: $find).textFieldStyle(.roundedBorder).frame(maxWidth: 280)
                         Spacer()
@@ -260,10 +282,12 @@ struct CategoryPage: View {
                             Divider().padding(.leading, 64)
                         }
                     }
-                    if category == .system, inv.unseen > 0 { Text("\(inv.unseen.sizeText) belongs to macOS itself, virtual memory, other accounts on this Mac, and folders macOS does not let Silt read.").foregroundStyle(.secondary) }
+                    if category == .system, inv.unseen > 0 { Text(m.onPhone ? "\(inv.unseen.sizeText) belongs to Android itself, Secure Folder, second copies of apps, and space the phone does not explain. Silt can't see inside these." : "\(inv.unseen.sizeText) belongs to macOS itself, virtual memory, other accounts on this Mac, and folders macOS does not let Silt read.").foregroundStyle(.secondary) }
                     if let s = inv.small[category], s > 50_000_000 { Text("Another \(s.sizeText) is spread over many small files. The map shows where.").foregroundStyle(.secondary) }
                 }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
             }
+            // A single line that hides everything is not much of a page.
+            .onAppear { if rows.count == 1, !rows[0].items.isEmpty { open.insert(rows[0].id) } }
         } else { ScrollView { Scanning().padding(28) } }
     }
 
@@ -274,7 +298,7 @@ struct CategoryPage: View {
             Button { if !open.insert(g.id).inserted { open.remove(g.id) } } label: { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary).rotationEffect(.degrees(open.contains(g.id) || !find.isEmpty ? 90 : 0)).frame(width: 18, height: 34).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel(open.contains(g.id) ? "Hide what is inside \(g.title)" : "Show what is inside \(g.title)")
             if let lead = g.lead { ItemRow(item: lead) } else {
-                let can = g.items.filter { $0.verdict != .keep }, all = !can.isEmpty && can.allSatisfy { m.covered($0.path) }
+                let can = g.items.filter(\.canGo), all = !can.isEmpty && can.allSatisfy { m.covered($0.path) }
                 HStack(spacing: 10) {
                     Button { all ? m.drop(can) : m.add(can) } label: {
                         Image(systemName: all ? "checkmark.circle.fill" : "plus.circle").font(.system(size: 18)).foregroundStyle(all ? AnyShapeStyle(Color.leaving) : AnyShapeStyle(.secondary)).frame(width: 26, height: 26).contentShape(Rectangle())
@@ -310,6 +334,16 @@ struct CategoryPage: View {
     func sorted(_ i: [Item]) -> [Item] { i.sorted { $0.bytes > $1.bytes } }
 
     func about(_ inv: Inventory) -> String {
+        if m.onPhone {
+            switch category {
+            case .chats: return "What you sent and received. Look through a folder before you remove it, because some of these may be the only copy."
+            case .photos: return "Pictures outside the camera folder. Look through the camera folder under Many small files."
+            case .installers: return "You rarely need these after the app is installed."
+            case .appData: return "What apps saved for you. Clearing it signs you out and can't be undone."
+            case .system: return "The phone's own software and places Silt can't see. Silt leaves these alone."
+            default: break
+            }
+        }
         switch category {
         case .projects: return "Your code. Open a project to clear its packages and build files without touching your work."
         case .video: return "Films, series and recordings."
@@ -388,7 +422,7 @@ struct TwinRow: View {
                     }.buttonStyle(.plain).accessibilityLabel(keep == p ? "Keeping \(inv.short(p))" : "Keep \(inv.short(p)) instead")
                     Spacer(minLength: 8)
                     if let d = group.changed[p] { Text(ago(d)).font(.callout).foregroundStyle(.secondary) }
-                    Button { reveal(p) } label: { Image(systemName: "magnifyingglass") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Show in Finder").accessibilityLabel("Show \(inv.short(p)) in Finder")
+                    Button { m.show(p) } label: { Image(systemName: m.onPhone ? "smartphone" : "magnifyingglass") }.buttonStyle(.plain).foregroundStyle(.secondary).help(m.onPhone ? "Open on phone" : "Show in Finder").accessibilityLabel("Show \(inv.short(p)) in Finder")
                 }.padding(.leading, 44)
             }
         }.padding(.vertical, 14)
@@ -411,17 +445,24 @@ struct RemovedPage: View {
         }
     }
     var body: some View {
-        let here = m.removed.filter(\.inTrash), total = here.reduce(Int64(0)) { $0 + $1.bytes }
+        let here = m.inTrash, total = here.reduce(Int64(0)) { $0 + $1.bytes }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                PageTitle(title: here.isEmpty ? "Removed" : "\(total.sizeText) in the Trash", detail: here.isEmpty ? "Things you remove with Silt wait here, so you can put them back." : "This space is still in use. Check that everything works, then delete these for good to get it back.") {
+                PageTitle(title: here.isEmpty ? "Removed" : "\(total.sizeText) in \(m.onPhone ? "Silt's trash" : "the Trash")", detail: here.isEmpty ? "Things you remove with Silt wait here, so you can put them back." : "This space is still in use. Check that everything works, then delete these for good to get it back.") {
                     if !here.isEmpty {
                         HStack {
                             if working { ProgressView().controlSize(.small) }
                             Button("Put all back") { m.putBack(here) }
                             Button("Delete for good\u{2026}") { confirming = here }.buttonStyle(.borderedProminent).tint(.leaving)
-                        }.disabled(working)
+                        }.disabled(working || m.removing || !m.connected)
                     }
+                }
+                if m.onPhone, !m.connected { Text("Connect the phone to put things back or delete them for good.").foregroundStyle(.secondary) }
+                if !m.lastDone.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(m.lastFreed > 0 ? "Done, and \(m.lastFreed.sizeText) is free again" : "Done").font(.headline)
+                        ForEach(m.lastDone) { i in Text("**\(i.title)** \(i.path == PhoneRules.caches ? "cleared" : i.path.hasSuffix("/data") ? "cleared for good" : "uninstalled")").foregroundStyle(.secondary) }
+                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.quinary, in: RoundedRectangle(cornerRadius: 10))
                 }
                 if !m.lastFailed.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -439,7 +480,7 @@ struct RemovedPage: View {
                             }
                             Spacer()
                             Text(list.reduce(Int64(0)) { $0 + $1.bytes }.sizeText).monospacedDigit()
-                            Button("Put back") { m.putBack(list) }.accessibilityLabel("Put \(title) back").disabled(working)
+                            Button("Put back") { m.putBack(list) }.accessibilityLabel("Put \(title) back").disabled(working || m.removing || !m.connected)
                         }.padding(.vertical, 8)
                         Divider()
                     }
@@ -448,6 +489,6 @@ struct RemovedPage: View {
         }
         .confirmationDialog("Delete \(confirming?.count ?? 0) things for good?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { list in
             Button("Delete for good", role: .destructive) { working = true; Task { await m.deleteForGood(list); working = false } }
-        } message: { _ in Text("This frees up to \(total.sizeText) and can't be undone. Other things in your Trash are not touched.") }
+        } message: { _ in Text("This frees up to \(total.sizeText) and can't be undone. \(m.onPhone ? "Only things you removed with Silt are deleted." : "Other things in your Trash are not touched.")") }
     }
 }

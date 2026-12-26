@@ -229,19 +229,9 @@ public final class Scanner: @unchecked Sendable {
                         node.marks.formUnion(.of(name, isDir: false))
                         node.files += 1
                         if name == ".DS_Store" { continue }
-                        node.length += length
-                        node.changed = max(node.changed, changed)
-                        node.signature &+= Self.mix(name, UInt64(bitPattern: length))
-                        let kind = Kind.of(name)
+                        let kind = Self.note(name, length: length, changed: changed, in: node)
                         if count > 1 { links.append((ino, size, kind)); continue }
-                        node.size += size
-                        node.kinds[kind.rawValue] += size
-                        if job.countProjects, size < Self.bigAt, Tally.counts(kind, name) { Tally.merge([Tally(ending: Tally.pack(name), count: 1, bytes: size)], into: &node.tallies) }
-                        if size >= (job.personal ? Self.keepPersonalAt : Self.keepAt) {
-                            let f = Node(name: name, isDir: false, parent: node)
-                            f.size = size; f.length = length; f.changed = changed; f.files = 1; f.personal = job.personal; f.kinds[kind.rawValue] = size
-                            node.children.append(f)
-                        } else { node.small += size; node.smallCount += 1 }
+                        Self.take(name, kind, size: size, length: length, changed: changed, in: node, personal: job.personal, tally: job.countProjects)
                     }
                 }
             }
@@ -265,7 +255,7 @@ public final class Scanner: @unchecked Sendable {
             mine.append(Job(node: d, path: path, personal: inner || (node.parent == nil && isPersonal(path)),
                             countProjects: job.countProjects && !packaged && !Self.opaque.contains(d.name)))
         }
-        if dirs.isEmpty { finish(node) }
+        if dirs.isEmpty { Self.finish(node) }
         // Hand over the oldest jobs, which tend to be the biggest, but only when a thread is waiting.
         if idle > 0, mine.count > 1 {
             let give = max(1, mine.count / 2)
@@ -277,17 +267,36 @@ public final class Scanner: @unchecked Sendable {
         cond.unlock()
     }
 
+    static func note(_ name: String, length: Int64, changed: Double, in node: Node) -> Kind {
+        node.length += length
+        node.changed = max(node.changed, changed)
+        node.signature &+= mix(name, UInt64(bitPattern: length))
+        return Kind.of(name)
+    }
+
+    /// Adds one file to its folder, with a node of its own when it is large enough.
+    static func take(_ name: String, _ kind: Kind, size: Int64, length: Int64, changed: Double, in node: Node, personal: Bool, tally: Bool) {
+        node.size += size
+        node.kinds[kind.rawValue] += size
+        if tally, size < bigAt, Tally.counts(kind, name) { Tally.merge([Tally(ending: Tally.pack(name), count: 1, bytes: size)], into: &node.tallies) }
+        if size >= (personal ? keepPersonalAt : keepAt) {
+            let f = Node(name: name, isDir: false, parent: node)
+            f.size = size; f.length = length; f.changed = changed; f.files = 1; f.personal = personal; f.kinds[kind.rawValue] = size
+            node.children.append(f)
+        } else { node.small += size; node.smallCount += 1 }
+    }
+
     /// Called with the lock held, once everything under `node` is measured.
-    private func finish(_ node: Node) {
+    static func finish(_ node: Node) {
         var n = node
         while let p = n.parent {
             p.size += n.size; p.length += n.length; p.files += n.files; p.kinds &+= n.kinds
             Tally.merge(n.tallies, into: &p.tallies)
             // Tools rewrite caches and git records on their own. In a project, only the user's files say when it was last worked on.
-            if !(p.marks.isProject && (Self.opaque.contains(n.name) || n.name.hasPrefix("."))) { p.changed = max(p.changed, n.changed) }
-            p.signature &+= Self.mix(n.name, n.signature ^ 0x9E37_79B9_7F4A_7C15)
-            if n.hasProject || (n.marks.isProject && !Self.opaque.contains(n.name)) { p.hasProject = true }
-            if n.size >= Self.keepAt { p.children.append(n) } else { n.tallies = []; p.small += n.size; p.smallCount += 1; n.children = [] }
+            if !(p.marks.isProject && (opaque.contains(n.name) || n.name.hasPrefix("."))) { p.changed = max(p.changed, n.changed) }
+            p.signature &+= mix(n.name, n.signature ^ 0x9E37_79B9_7F4A_7C15)
+            if n.hasProject || (n.marks.isProject && !opaque.contains(n.name)) { p.hasProject = true }
+            if n.size >= keepAt { p.children.append(n) } else { n.tallies = []; p.small += n.size; p.smallCount += 1; n.children = [] }
             n.children.sort { $0.size > $1.size }
             n.hold = nil
             p.pending -= 1

@@ -1,5 +1,6 @@
 import Foundation
 import SiltCore
+setvbuf(stdout, nil, _IOLBF, 0) // so a crash doesn't hide what came before it
 let args = CommandLine.arguments
 if args.count > 1, args[1] == "scan" {
     let t = Date(), inv = Survey.run(fullAccess: true)
@@ -57,6 +58,91 @@ if args.count > 1, args[1] == "ai" {
         sem.signal()
     }
     sem.wait()
+}
+
+if args.count > 1, args[1] == "phone" {
+    // Lists what the app would show for the connected phone. Removes nothing. Add "twins" to compare files too.
+    guard let link = Phone.links().first(where: { $0.state == .ready && (args.count < 3 || args[2] == "twins" || $0.serial == args[2]) }) else { print("No phone is ready", Phone.links()); exit(1) }
+    let t = Date(), phone = Phone.open(link), r = try! PhoneReading.take(phone) { _, _ in }
+    let u = Date(), inv = PhoneSurvey.inventory(r)
+    print(phone.name, String(format: "read %.1fs, sorted %.1fs", u.timeIntervalSince(t), -u.timeIntervalSinceNow), inv.files, "files", inv.roots.map { "\($0.name) \($0.size.sizeText)" }, "used", inv.used.sizeText, "unseen", inv.unseen.sizeText, "items", inv.items.count)
+    for c in Category.allCases where inv.bytes(c) > 0 { print("  ", c.name(true), inv.bytes(c).sizeText, "small", (inv.small[c] ?? 0).sizeText, "count", inv.items.filter { $0.category == c }.count) }
+    let sum = inv.items.reduce(Int64(0)) { $0 + $1.ownBytes } + inv.small.values.reduce(0, +)
+    print("counted once:", sum == inv.roots.reduce(0) { $0 + $1.size }, sum, inv.roots.reduce(0) { $0 + $1.size })
+    for i in inv.items.filter({ !$0.path.hasPrefix("apps/") }).prefix(45) { print(i.ownBytes.sizeText, "/", i.bytes.sizeText, "|", i.category.name(true), "|", i.verdict, i.known ? "" : "UNKNOWN", "|", i.title, "|", inv.short(i.path), i.note ?? "") }
+    let v = Date(), rail = Guardrail(phone: PhoneSurvey.rules(r), kept: inv.items.filter { $0.verdict == .keep }.map(\.path))
+    let big = BigFiles.find(in: inv, rail: rail), sets = FileSets.find(in: inv, rail: rail), uses = PhoneSurvey.uses(r, in: inv)
+    print(String(format: "decide %.1fs", -v.timeIntervalSinceNow), "big", big.count, big.filter { $0.standing == .alone }.count, big.filter { $0.standing == .alone }.reduce(Int64(0)) { $0 + $1.bytes }.sizeText, "blocked", inv.hidden)
+    for s in sets.prefix(16) { print("SET", s.bytes.sizeText, s.count, s.sort, inv.short(s.path), s.loose ? "loose" : "", s.item == nil ? "" : "whole", s.keeper?.title ?? "") }
+    for g in AppUse.Group.allCases { let l = uses.filter { $0.group == g && $0.phone!.own }; print("APPS", g, l.count, l.reduce(Int64(0)) { $0 + $1.item.bytes }.sizeText, l.prefix(7).map(\.item.title)) }
+    print("system apps", uses.filter { !$0.phone!.own }.count); print(inv.facts.joined(separator: "\n"))
+    let refusedItems = inv.items.filter { $0.verdict != .keep }.compactMap { i -> String? in do { try rail.check(i.path); return nil } catch { return "\(inv.short(i.path)): \(error)" } }
+    print("REFUSED", refusedItems.count, refusedItems.prefix(8))
+    var tw: [TwinGroup] = []
+    if args.contains("twins") {
+        let w = Date(); tw = Duplicates.find(in: inv.roots[0], reader: inv.phone!.reader(phone))
+        print(String(format: "duplicates %.1fs", -w.timeIntervalSinceNow), tw.count, tw.reduce(Int64(0)) { $0 + $1.extra }.sizeText); for g in tw.prefix(8) { print(g.extra.sizeText, g.isFolder ? "FOLDER" : "file", g.paths.prefix(3).map(inv.short)) }
+    }
+    for s in Advice.steps(inv, twins: tw, apps: uses) { print("STEP", s.bytes.sizeText, s.items.count, s.title, s.byHand ? "BY HAND" : "") }
+}
+
+if args.count > 2, args[1] == "phone-moves" {
+    // Takes files made for this test through Silt's trash on a real phone or emulator, and back. A package name as well tests clearing and uninstalling, so only give one that may go.
+    let phone = Phone(serial: args[2], name: "test"), dir = PhoneRules.home + "/Download/silt-check-" + UUID().uuidString.prefix(8)
+    var bad = 0
+    func expect(_ ok: Bool, _ what: String) { print(ok ? "ok   " : "FAIL ", what); if !ok { bad += 1 } }
+    func make(_ name: String, _ text: String) { _ = try! phone.shell("mkdir -p '\(dir)/sub' && printf %s '\(text)' > \"\(dir)/\(name)\"") }
+    func there(_ p: String) -> Bool { (try! phone.shell("[ -e \"\(p)\" ] && echo yes || echo no")).contains("yes") }
+    let odd = "it's a \u{0639}\u{064A}\u{062F} & $HOME; film (1).mp4"
+    _ = try! phone.shell("mkdir -p '\(dir)/sub' '\(dir)/twin1' '\(dir)/twin2'")
+    func write(_ rel: String, _ bytes: Int, _ c: String) { let l = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try! Data(repeating: c.utf8.first!, count: bytes).write(to: l); let p = Process(); p.executableURL = URL(fileURLWithPath: Phone.adb!); p.arguments = ["-s", phone.serial, "push", l.path, dir + "/" + rel]; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try! p.run(); p.waitUntilExit(); try? FileManager.default.removeItem(at: l) }
+    write(odd, 3_000_000, "a"); write("sub/copy.mp4", 3_000_000, "a"); write("changed.mp4", 2_000_000, "b"); write("sub/other.pdf", 1_500_000, "c"); write("plain.mp4", 2_500_000, "d")
+    write("twin1/a.pdf", 2_000_000, "e"); write("twin1/b.pdf", 2_000_000, "f"); write("twin2/a.pdf", 2_000_000, "e"); write("twin2/b.pdf", 2_000_000, "f")
+    let r = try! PhoneReading.take(phone) { _, _ in }, inv = PhoneSurvey.inventory(r), rail = Guardrail(phone: PhoneSurvey.rules(r), kept: inv.items.filter { $0.verdict == .keep }.map(\.path))
+    func at(_ rel: String) -> Item { inv.item(at: dir + "/" + rel, rail: rail)! }
+    var book: [Removal] = []
+    func remove(_ i: [Item]) -> PhoneOutcome { PhoneRemover.remove(i, rail: rail, from: inv, on: phone) { book = $0 } }
+
+    let tw = Duplicates.find(in: inv.roots[0], reader: inv.phone!.reader(phone)).filter { $0.paths[0].hasPrefix(dir) }
+    expect(tw.contains { !$0.isFolder && Set($0.paths) == [dir + "/" + odd, dir + "/sub/copy.mp4"] }, "finds two copies of a file by contents")
+    expect(tw.contains { $0.isFolder && Set($0.paths) == [dir + "/twin1", dir + "/twin2"] }, "finds a copied folder")
+    var o = remove([at(odd)])
+    expect(o.moved.removed.count == 1 && !there(dir + "/" + odd.replacingOccurrences(of: "$", with: "\\$")), "moves a file with a difficult name to Silt's trash \(o.moved.failed.map(\.reason))")
+    expect(book.count == 1 && (try? PhoneRemover.present(book, on: phone)) == Set(book.map(\.id)), "wrote it down first and finds it there")
+    expect(PhoneRemover.putBack(book, on: phone).isEmpty && there(dir + "/" + odd.replacingOccurrences(of: "$", with: "\\$")), "puts it back")
+    expect((try? PhoneRemover.present(book, on: phone))?.isEmpty == true && !PhoneRemover.putBack(book, on: phone).isEmpty, "knows it is no longer in the trash")
+    write("changed.mp4", 2_000_001, "z"); o = remove([at("changed.mp4")])
+    expect(o.moved.removed.isEmpty && there(dir + "/changed.mp4"), "leaves a file that changed since the scan")
+    o = remove([at("sub")]); let folder = o.moved.removed
+    expect(folder.count == 1 && !there(dir + "/sub"), "moves a whole folder")
+    make("sub", ""); _ = try! phone.shell("rm -rf '\(dir)/sub'; echo x > '\(dir)/sub'")
+    expect(!PhoneRemover.putBack(folder, on: phone).isEmpty && (try! phone.shell("cat '\(dir)/sub'")).hasPrefix("x"), "never overwrites something newer when putting back")
+    let fake = Removal(title: "x", original: "", trashed: dir + "/plain.mp4", bytes: 0, date: Date(), fileID: at("plain.mp4").fileID!)
+    _ = PhoneRemover.deleteForGood([fake], on: phone); expect(there(dir + "/plain.mp4"), "refuses to delete anything outside its trash for good")
+    expect((try? phone.all(["delete"], input: [dir + "/plain.mp4", PhoneRules.trash, PhoneRules.trash + "/../../Download", PhoneRules.trash + "/a/../.."])) == ["failed", "failed", "failed", "failed"] && there(dir + "/plain.mp4"), "the helper refuses that too")
+    expect((try? phone.all(["move"], input: [dir + "/plain.mp4", dir + "/moved.mp4", "1", "-2", "0"])) == ["outside"], "the helper only moves in and out of its trash")
+    if let g = tw.first(where: { $0.isFolder }) {
+        let extra = Advice.extras(g, in: inv); write("\((g.keep as NSString).lastPathComponent)/b.pdf", 2_000_000, "q")
+        expect(remove(extra).moved.removed.isEmpty, "keeps a copied folder when the other one has changed")
+        write("\((g.keep as NSString).lastPathComponent)/b.pdf", 2_000_000, "f"); o = remove(extra)
+        expect(o.moved.removed.count == 1 && there(g.keep), "removes the extra folder while the other is the same \(o.moved.failed.map(\.reason))")
+        _ = PhoneRemover.deleteForGood(o.moved.removed, on: phone)
+    }
+    expect(PhoneRemover.deleteForGood(folder, on: phone).isEmpty && (try? PhoneRemover.present(folder, on: phone))?.isEmpty == true, "deletes for good what was in its trash")
+    let pictures = PhonePictures(phone), wait = DispatchSemaphore(value: 0)
+    Task { let i = await pictures.picture("com.android.settings", "icon"), none = await pictures.picture(dir + "/plain.mp4", "video"); expect((i?.count ?? 0) > 200 && none == nil, "draws an app's icon, and says when there is no picture"); wait.signal() }
+    expect(wait.wait(timeout: .now() + 30) == .success, "answers in time")
+    if args.count > 3 {
+        let id = args[3], p = "apps/" + id
+        func size() -> PhoneApp { try! phone.all(["apps"]).compactMap(PhoneApp.init).first { $0.id == id }! }
+        let before = size(); print("     ", before.code, before.data, before.cache)
+        o = remove([inv.items.first { $0.path == "apps/caches" }!]); let clear = size()
+        expect(o.done.count == 1 && clear.cache < 200_000 && clear.data > 10_000_000, "clears temporary files and nothing else \(clear.data) \(clear.cache), freed \(o.freed)")
+        o = remove([inv.items.first { $0.path == p + "/data" }!]); expect(o.done.count == 1 && size().data < 500_000, "clears all data")
+        o = remove([inv.items.first { $0.path == p }!]); expect(o.done.count == 1 && !(try! phone.shell("pm list packages --user 0 \(id)")).contains(id), "uninstalls an app")
+    }
+    _ = try! phone.shell("rm -rf '\(dir)'")
+    print(bad == 0 ? "All phone checks passed" : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
 }
 
 if args.count > 1, args[1] == "ping" {
@@ -246,6 +332,48 @@ if let r = o.removed.first {
     expect(r2 != nil && (try? Remover.deleteForGood(r2!)) != nil && !r2!.inTrash, "deletes only that file for good")
 }
 expect((try? Remover.deleteForGood(Removal(title: "x", original: "", trashed: H + "/Movies/film.mp4", bytes: 0, date: Date(), fileID: FileID.of(H + "/Movies/film.mp4") ?? FileID.of(H)!))) == nil, "refuses to delete anything outside the Trash for good")
+
+// A phone, made up from the records the helper sends.
+var pr = PhoneReading(); pr.total = 100_000_000_000; pr.free = 40_000_000_000
+let longAgo = Int(Date(timeIntervalSinceNow: -90 * 86_400).timeIntervalSince1970), today = Int(Date().timeIntervalSince1970)
+pr.records = ["r\t7"]; var ino = 100
+func on(_ rel: String, _ mb: Double = 0, at: Int = longAgo) {
+    var up = ""; for part in rel.split(separator: "/").dropLast() { up += (up.isEmpty ? "" : "/") + part; if !pr.records.contains(where: { $0.hasSuffix("\t" + up) }) { ino += 1; pr.records.append("d\t\(ino)\t4096\t4096\t\(at)\t\(up)") } }
+    ino += 1; pr.records.append("f\t\(ino)\t\(Int(mb * 1e6))\t\(Int(mb * 1e6))\t\(at)\t\(rel)")
+}
+let wa = "Android/media/com.whatsapp/WhatsApp/"
+on("DCIM/Camera/20240105_1.mp4", 300); for k in 0..<30 { on("DCIM/Camera/20250203_\(k).jpg", 5) }
+on("Download/film\twith tab.mp4", 150); on("Download/tool.apk", 60); on(".Silt/trash/x/old.mp4", 20); on("Pictures/.thumbnails/1.jpg", 30)
+for k in 0..<25 { on(wa + "Media/WhatsApp Video/VID-2025020\(k % 9 + 1)-WA\(k).mp4", 10) }
+on(wa + "Databases/msgstore-2026-01-01.1.db.crypt14", 50, at: longAgo); on(wa + "Databases/msgstore-2026-01-02.1.db.crypt14", 51, at: longAgo + 86_400); on(wa + "Databases/msgstore-increment-1-2026-01-02.1.db.crypt14", 1.5, at: longAgo + 90_000)
+on("Android/data/com.gone.app/files/a", 40); on("Android/data/com.mine.app/files/a", 70)
+func app(_ id: String, system: Int = 0, code: Int = 50, data: Int = 30, cache: Int = 10, opened: Int = 0, launches: Int = 0, role: String = "", opens: Int = 1) -> PhoneApp { PhoneApp("a\t\(id)\t\(system)\t\(code)000000\t\(data)000000\t\(cache)000000\t\(longAgo)\t\(longAgo)\t\(opened)\t5\t\(launches)\t\(role)\t\(opens)\tApp \(id)")! }
+pr.apps = [app("com.mine.app", opened: today, launches: 90), app("com.whatsapp", opened: today, launches: 900), app("com.never.app"), app("com.tried.app", opened: longAgo, launches: 2), app("com.quiet.app", opened: longAgo, launches: 80),
+           app("com.board.keys", role: "working"), app("com.work.guard", role: "admin"), app("com.sec.part", opens: 0), app("com.android.part", system: 1)]
+pr.installers = [PhoneRules.home + "/Download/tool.apk": "com.mine.app"]
+let pi = PhoneSurvey.inventory(pr), prules = PhoneSurvey.rules(pr), prail = Guardrail(phone: prules, kept: pi.items.filter { $0.verdict == .keep }.map(\.path)), P = PhoneRules.home + "/"
+func pitem(_ p: String) -> Item? { pi.items.first { $0.path == P + p || $0.path == p } }
+func no(_ p: String, _ r: Guardrail = prail) -> Bool { (try? r.check(p)) == nil }
+expect(pi.items.reduce(Int64(0)) { $0 + $1.ownBytes } + pi.small.values.reduce(0, +) == pi.roots.reduce(0) { $0 + $1.size }, "phone: every byte is counted exactly once")
+expect(pi.node(P + "Android/data/com.mine.app") == nil && pitem("Android/data/com.gone.app")?.note == "App not found", "phone: counts an app's own folder with the app, and spots what a removed app left")
+expect(pitem("DCIM/Camera")?.canGo == false && no(P + "DCIM/Camera") && !no(P + "DCIM/Camera/20240105_1.mp4"), "phone: never offers the camera folder in one piece, only what is in it")
+expect(pitem(wa + "Databases/msgstore-2026-01-01.1.db.crypt14")?.verdict == .yours && pitem(wa + "Databases/msgstore-2026-01-02.1.db.crypt14")?.verdict == .keep && no(P + wa + "Databases") && no(P + wa + "Databases/msgstore-2026-01-02.1.db.crypt14"), "phone: offers an older chat backup and keeps the newest")
+expect(pitem(wa + "Media/WhatsApp Video")?.verdict == .yours && no(P + "Android/media/com.whatsapp") && no(P + wa.dropLast()), "phone: offers chat videos and keeps the folder around them")
+for p in ["", "Android", "Android/data", "Android/data/com.mine.app", "Android/data/com.mine.app/files", "Android/data/COM.MINE.APP/files", "Android/media", "Android/.Trash/x", "DCIM", "dcim", "Download", ".Silt", ".Silt/trash/x/old.mp4", "Download/../DCIM", "Download//x", "Download/"] { expect(no(P + p), "phone: refuses \(p)") }
+expect(no("/data/local") && no("/storage/emulated/01/x") && no("apps/com.whatsapp/cache") && no("apps/com.x;rm/data") && no("apps/") && no("apps/com.not.there"), "phone: refuses anything outside, and odd app names")
+expect(!no("apps/com.mine.app") && !no("apps/com.mine.app/data") && !no("apps/caches") && no("apps/com.android.part") && no("apps/com.android.part/data") && no("apps/com.sec.part") && no("apps/com.work.guard"), "phone: only apps you added can go")
+var pchoosy = prail; pchoosy.chosen = [P + "Pictures/a/b.jpg", "apps/com.mine.app"]
+expect(no(P + "Pictures/a", pchoosy) && no("apps/com.mine.app", pchoosy), "phone: never removes what you keep")
+expect(pitem("Download/tool.apk")?.note == "App com.mine.app is already installed" && pitem("Download/film\twith tab.mp4") != nil, "phone: knows a used installer, and reads names with odd characters")
+let pu = PhoneSurvey.uses(pr, in: pi); func pg(_ id: String) -> AppUse.Group? { pu.first { $0.bundleID == id }?.group }
+expect(pg("com.never.app") == .never && pg("com.tried.app") == .tried && pg("com.quiet.app") == .quiet && pg("com.mine.app") == .used && pg("com.board.keys") == .background, "phone: sorts apps by use, and knows a keyboard works unopened")
+let ps2 = FileSets.find(in: pi, rail: prail)
+expect(ps2.first { $0.path == P + "DCIM/Camera" }.map { $0.count == 30 && $0.item == nil && $0.keeper == nil } == true && ps2.contains { $0.path == P + wa + "Media/WhatsApp Video" && $0.item != nil }, "phone: lists camera photos and chat videos to look through")
+let shots = FileSets.list(ps2.first { $0.path == P + "DCIM/Camera" }!, in: pi)
+expect(shots.count == 30 && FileSets.items(shots, from: ps2.first { $0.path == P + "DCIM/Camera" }!, rail: prail, in: pi).allSatisfy { $0.fileID != nil }, "phone: picks photos from the camera folder")
+expect(BigFiles.find(in: pi, rail: prail).filter { $0.standing == .alone }.count == 2, "phone: lists large files one by one")
+expect(pi.full(pi.short(P + "DCIM/x")) == P + "DCIM/x" && pi.full(pi.short("apps/com.mine.app/data")) == "apps/com.mine.app/data", "phone: short names lead back to the same thing")
+expect(Phone.parse(links: "List of devices attached\nABC\tdevice usb:1 model:SM_S918B device:x\nDEF\tunauthorized\n\n") .map { "\($0.serial) \($0.model) \($0.state)" } == ["ABC SM S918B ready", "DEF Android phone locked"], "phone: reads the list of phones")
 
 try? fm.removeItem(atPath: H)
 print(failures == 0 ? "All checks passed" : "\(failures) failed")

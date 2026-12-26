@@ -2,6 +2,8 @@ import AppKit
 
 public enum Refusal: Error, Equatable, CustomStringConvertible {
     case outside, protected, link, changed, open(String), running(String), needed(String), lastCopy, chosen, password
+    /// Only for a phone: a shelf to pick from, and things Android needs.
+    case pick, phone
 
     public var description: String {
         switch self {
@@ -14,6 +16,8 @@ public enum Refusal: Error, Equatable, CustomStringConvertible {
         case .needed(let who): return "It is named in \(who.prefix(1).lowercased() + who.dropFirst()). Change that first."
         case .chosen: return "You chose to keep it, or something inside it."
         case .password: return "macOS wants your password for this one. Show it in Finder, then press Command-Delete."
+        case .pick: return "It holds too much to go in one piece. Look through it and pick what you do not need."
+        case .phone: return "Android or an app on the phone depends on it."
         case .lastCopy: return "The other copy is gone or has changed, so this one stays."
         }
     }
@@ -29,6 +33,8 @@ public struct Guardrail: Sendable {
     let kept: [String]
     /// Paths the user said to keep.
     public var chosen: [String] = []
+    /// Set when the paths are on a phone, where other rules apply.
+    let phone: PhoneRules?
 
     /// Never removable, along with everything inside.
     static let sealed = [
@@ -51,14 +57,25 @@ public struct Guardrail: Sendable {
 
     public init(home: String = NSHomeDirectory(), kept: [String] = [], processes: String? = nil, openApps: [String: String]? = nil) {
         let real = Disk.realpath(home) ?? home
-        self.home = real; self.kept = kept
+        self.home = real; self.kept = kept; phone = nil
         references = Self.findReferences(home: real)
         self.processes = processes ?? Self.output("/bin/ps", ["-axwwo", "command="])
         self.openApps = openApps ?? NSWorkspace.shared.runningApplications.reduce(into: [:]) { d, a in if let id = a.bundleIdentifier { d[id] = a.localizedName ?? id } }
     }
 
+    /// The rules for a phone. Nothing on this Mac is looked at.
+    public init(phone: PhoneRules, kept: [String] = []) {
+        home = PhoneRules.home; self.kept = kept; self.phone = phone; references = []; processes = ""; openApps = [:]
+    }
+
     /// `quick` skips the open-app and process checks, for deciding whether something may be added to the list at all.
     public func check(_ path: String, owners: [String] = [], quick: Bool = false) throws {
+        if let phone {
+            try phone.check(path)
+            if kept.contains(where: { Self.contains(path, $0) && !path.hasPrefix(PhoneRules.apps + "/") }) { throw Refusal.phone }
+            if chosen.contains(where: { Self.contains(path, $0) }) { throw Refusal.chosen }
+            return
+        }
         guard !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == ".." || $0 == "." }) else { throw Refusal.outside }
         let parent = (path as NSString).deletingLastPathComponent
         guard Disk.realpath(parent) == parent, FileID.of(path) != nil else { throw Refusal.link }

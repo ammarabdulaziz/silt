@@ -48,6 +48,7 @@ extension Category {
         case .system: return "apple.logo"
         }
     }
+    func icon(_ onPhone: Bool) -> String { self == .system && onPhone ? "smartphone" : icon }
 }
 
 extension Category {
@@ -73,7 +74,11 @@ struct Swatch: View {
 struct FileIcon: View {
     let path: String
     var size: CGFloat = 28
-    var body: some View { Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: size, height: size).accessibilityHidden(true) }
+    @State private var drawn: NSImage?
+    var body: some View {
+        Image(nsImage: isOnPhone(path) ? drawn ?? Handset.icon(path) : NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: size, height: size).accessibilityHidden(true)
+            .task(id: path) { drawn = nil; if PhoneRules.app(path) != nil { drawn = await Handset.picture(path) } }
+    }
 }
 
 /// A picture of what is inside a file, falling back to its icon.
@@ -88,6 +93,7 @@ struct Preview: View {
         }
         .task(id: path) {
             image = nil
+            if isOnPhone(path) { if !isFolder { image = await Handset.picture(path) }; return }
             guard !isFolder else { return }
             let r = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 260, height: 150), scale: 2, representationTypes: .thumbnail)
             image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: r).nsImage
@@ -103,14 +109,14 @@ struct AddButton: View {
     var body: some View {
         let on = m.covered(item.path)
         Button { m.toggle(item) } label: {
-            Image(systemName: item.verdict == .keep ? "lock" : on ? "checkmark.circle.fill" : "plus.circle")
-                .font(.system(size: 18)).foregroundStyle(item.verdict == .keep ? AnyShapeStyle(.tertiary) : on ? AnyShapeStyle(Color.leaving) : AnyShapeStyle(.secondary))
+            Image(systemName: !item.canGo ? "lock" : on ? "checkmark.circle.fill" : "plus.circle")
+                .font(.system(size: 18)).foregroundStyle(!item.canGo ? AnyShapeStyle(.tertiary) : on ? AnyShapeStyle(Color.leaving) : AnyShapeStyle(.secondary))
                 .frame(width: 26, height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(item.verdict == .keep || (on && !m.inBasket(item)))
-        .help(item.verdict == .keep ? "Silt keeps this" : on ? "Take off the list" : "Add to the list of things to remove")
-        .accessibilityLabel(item.verdict == .keep ? "\(item.title) is kept" : on ? "Take \(item.title) off the list" : "Add \(item.title) to the list")
+        .disabled(!item.canGo || (on && !m.inBasket(item)))
+        .help(!item.whole ? "Look through it and pick single things" : item.verdict == .keep ? "Silt keeps this" : on ? "Take off the list" : "Add to the list of things to remove")
+        .accessibilityLabel(!item.canGo ? "\(item.title) is kept" : on ? "Take \(item.title) off the list" : "Add \(item.title) to the list")
     }
 }
 
@@ -142,7 +148,7 @@ struct ItemRow: View {
         .padding(.leading, indent).padding(.vertical, 6).padding(.horizontal, 10)
         .background(m.focus?.path == item.path ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
         .contextMenu {
-            Button("Show in Finder") { reveal(item.path) }
+            RevealButton(path: item.path)
             Button("Show on the map") { m.mapPath = item.isFolder ? item.path : (item.path as NSString).deletingLastPathComponent; m.page = .map }
         }
     }

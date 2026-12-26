@@ -1,4 +1,5 @@
 #!/bin/bash
 # Opens the app, takes a picture of every page into build/snap, and quits. Removes nothing.
-cd "$(dirname "$0")/.."; rm -rf build/snap
-SILT_SNAP=$PWD/build/snap build/Silt.app/Contents/MacOS/Silt > build/snap.log 2>&1
+# With SILT_PHONE set to a phone's serial number it pictures the phone's pages instead, into build/snap-<serial>.
+cd "$(dirname "$0")/.."; OUT=$PWD/build/snap${SILT_PHONE:+-$SILT_PHONE}; rm -rf "$OUT"
+SILT_SNAP=$OUT build/Silt.app/Contents/MacOS/Silt > "$OUT.log" 2>&1

@@ -52,13 +52,15 @@ struct About: View {
     @ViewBuilder var actions: some View {
         let on = m.inBasket(item)
         VStack(spacing: 8) {
-            if item.verdict != .keep {
+            if !item.whole { Button { m.openSet = m.sets.first { $0.path == item.path }; m.page = .sets } label: { Text("Look through it").frame(maxWidth: .infinity) }.controlSize(.large).buttonStyle(.borderedProminent) }
+            if item.canGo {
                 Button { m.toggle(item) } label: { Text(on ? "Take off the list" : m.covered(item.path) ? "On the list with its folder" : "Add to list").frame(maxWidth: .infinity) }
                     .controlSize(.large).buttonStyle(.borderedProminent).tint(on ? .gray : .leaving).disabled(!on && m.covered(item.path))
             }
             HStack {
-                Button { reveal(item.path) } label: { Text("Show in Finder").frame(maxWidth: .infinity) }
-                if !item.isFolder { Button { look = URL(fileURLWithPath: item.path) } label: { Text("Quick Look").frame(maxWidth: .infinity) } }
+                RevealButton(path: item.path, wide: true)
+                if !item.isFolder { Button { m.peek(item.path) { look = $0 } } label: { Text(m.fetching == item.path ? "Copying\u{2026}" : "Quick Look").frame(maxWidth: .infinity) }.disabled(m.fetching != nil || (m.onPhone && (item.bytes > Model.lookLimit || !m.connected))).help(m.onPhone && item.bytes > Model.lookLimit ? "Too large to copy just for a look. Open it on the phone." : "") }
+                else if item.path == PhoneRules.caches { EmptyView() }
                 else { Button { m.mapPath = item.path; m.page = .map } label: { Text("Open on map").frame(maxWidth: .infinity) } }
             }
             if m.kind != .off { Button { m.ask("Tell me about \(m.inv?.short(item.path) ?? item.path). What is it, do I still need it, and what happens if I remove it?") } label: { Text("Ask \(m.engineLabel) about this").frame(maxWidth: .infinity) }.disabled(m.asking) }
@@ -118,26 +120,30 @@ struct Review: View {
     @State private var check: Check?
     @State private var working = false
     @State private var agreed = false
+    /// Apps the user has confirmed one by one.
+    @State private var sure: Set<String> = []
     @State private var unfolded: Set<String> = []
 
     var body: some View {
         let stops = check?.stops ?? [:]
         let ready = m.basket.filter { stops[$0.path] == nil }, finder = m.basket.filter { stops[$0.path] == .password }, blocked = m.basket.filter { stops[$0.path] != nil && stops[$0.path] != .password }
         let warned = ready.filter { check?.warnings[$0.path] != nil }
+        let final = m.onPhone ? ready.filter { PhoneRules.final($0.path) } : []
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Move \(ready.count) thing\(ready.count == 1 ? "" : "s") to the Trash?").font(.title2.bold())
+                Text(m.onPhone ? "Remove \(ready.count.formatted()) thing\(ready.count == 1 ? "" : "s") from \(m.deviceName)?" : "Move \(ready.count) thing\(ready.count == 1 ? "" : "s") to the Trash?").font(.title2.bold())
                 Text(summary(ready)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(20)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if !warned.isEmpty { section(warned.count == 1 ? "Look at this first" : "Look at these first", warned) }
+                    if !final.isEmpty { section("No way back from these", final) }
                     if !finder.isEmpty { section("Remove these in Finder", finder) }
                     if !blocked.isEmpty { section("These stay for now", blocked, quit: true) }
                     ForEach(Category.allCases) { c in
-                        let list = ready.filter { $0.category == c && check?.warnings[$0.path] == nil }
-                        if !list.isEmpty { section(c.rawValue, list) }
+                        let list = ready.filter { i in i.category == c && check?.warnings[i.path] == nil && !final.contains { $0.path == i.path } }
+                        if !list.isEmpty { section(c.name(m.onPhone), list) }
                     }
                 }.padding(20)
             }
@@ -145,10 +151,12 @@ struct Review: View {
             HStack {
                 if check == nil { ProgressView().controlSize(.small); Text("Checking each one").foregroundStyle(.secondary) }
                 else if !warned.isEmpty { Toggle(warned.count == 1 ? "I have looked at the first one" : "I have looked at the first \(warned.count)", isOn: $agreed) }
+                else if !m.connected { Text("Connect the phone to go on.").foregroundStyle(.secondary) }
+                else if final.contains(where: { !sure.contains($0.path) }) { Text("Confirm each app above first.").foregroundStyle(.secondary) }
                 Spacer()
-                Button("Cancel") { m.reviewing = false }.keyboardShortcut(.cancelAction)
-                Button { working = true; Task { await m.remove(m.basket.filter { check?.stops[$0.path] == nil }); working = false } } label: { Text(working ? "Moving\u{2026}" : "Move to Trash") }
-                    .buttonStyle(.borderedProminent).tint(.leaving).disabled(check == nil || ready.isEmpty || working || (!warned.isEmpty && !agreed))
+                Button("Cancel") { m.reviewing = false }.disabled(m.onPhone && working).keyboardShortcut(.cancelAction)
+                Button { working = true; Task { await m.remove(m.basket.filter { check?.stops[$0.path] == nil }); working = false } } label: { Text(m.onPhone ? working ? "Removing\u{2026}" : "Remove" : working ? "Moving\u{2026}" : "Move to Trash") }
+                    .buttonStyle(.borderedProminent).tint(.leaving).disabled(check == nil || ready.isEmpty || working || (!warned.isEmpty && !agreed) || !m.connected || m.removing || final.contains { !sure.contains($0.path) })
             }.padding(16)
         }
         .frame(width: 680, height: 600)
@@ -158,6 +166,14 @@ struct Review: View {
 
     func summary(_ ready: [Item]) -> String {
         let bytes = ready.reduce(Int64(0)) { $0 + $1.bytes }
+        if m.onPhone {
+            let moved = ready.filter { PhoneRules.act($0.path) == .move }, caches = ready.first { $0.path == PhoneRules.caches }, final = ready.filter { PhoneRules.final($0.path) }
+            var s: [String] = []
+            if !moved.isEmpty { s.append("\(moved.reduce(Int64(0)) { $0 + $1.bytes }.sizeText) of files moves to Silt's trash on the phone. You can put it back, and the space is free once you delete it for good.") }
+            if let caches { s.append("About \(caches.bytes.sizeText) of temporary files is cleared straight away.") }
+            if !final.isEmpty { s.append("\(final.count) app change\(final.count == 1 ? "" : "s") can't be undone.") }
+            return s.joined(separator: " ")
+        }
         var s = "\(bytes.sizeText) goes to the Trash. You can put everything back until you delete it for good."
         if let f = check?.freed, Double(f) < Double(bytes) * 0.9 { s += " Some of these files share storage with others, so expect at least \(f.sizeText) of free space in the end." }
         return s
@@ -185,6 +201,9 @@ struct Review: View {
                             Button(unfolded.contains(l.id) ? "Hide the names" : "Show every name") { if unfolded.remove(l.id) == nil { unfolded.insert(l.id) } }.buttonStyle(.link).font(.callout)
                             if unfolded.contains(l.id) { Text(l.items.map { String($0.path.dropFirst(i.batch!.count + 1)) }.joined(separator: "\n")).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
                         }
+                        if m.onPhone, PhoneRules.final(i.path), check?.stops[i.path] == nil {
+                            Toggle(PhoneRules.act(i.path) == .uninstall(i.owners.first ?? "") ? "Uninstall \(i.title) and lose what it saved" : "Clear \(i.title) for good", isOn: Binding(get: { sure.contains(i.path) }, set: { if $0 { sure.insert(i.path) } else { sure.remove(i.path) } })).font(.callout.weight(.medium)).padding(.top, 2)
+                        }
                         if check?.stops[i.path] == .password { Button("Show in Finder") { reveal(i.path) } }
                     }
                     Spacer(minLength: 8)
@@ -196,6 +215,12 @@ struct Review: View {
     }
 
     func recheck() async {
+        if m.onPhone {
+            // Files are compared with the phone at the moment they move. This catches what the rules refuse.
+            var c = Check(); let rail = m.rail
+            for i in m.basket { do { try rail.check(i.path) } catch { c.stops[i.path] = error as? Refusal ?? .phone } }
+            check = c; sure.formIntersection(m.basket.map(\.path)); return
+        }
         let items = m.basket, kept = m.inv?.items.filter { $0.verdict == .keep }.map(\.path) ?? [], chosen = m.decisions.paths
         let projects = PathSet(m.inv?.items.filter(\.isProject).map(\.path) ?? [])
         let warnings = check?.warnings ?? [:]
@@ -234,7 +259,7 @@ struct Setup: View {
                 Text("The AI explains folders, writes a plan and answers questions. It never removes anything.").foregroundStyle(.secondary)
             }
             VStack(spacing: 0) {
-                option(.claude, "Claude", ClaudeEngine() == nil ? "Install Claude Code and sign in to use this." : "Best answers. Uses the Claude account already signed in on this Mac and counts toward its usage. Claude receives the names, folder paths, sizes and dates of your files. It never receives what is in them.", ClaudeEngine() != nil)
+                option(.claude, "Claude", ClaudeEngine() == nil ? "Install Claude Code and sign in to use this." : "Best answers. Uses the Claude account already signed in on this Mac and counts toward its usage. Claude receives the names, folder paths, sizes and dates of your files. It never receives what is in them. The same goes for a phone you connect, including its app names and files from chats.", ClaudeEngine() != nil)
                 Divider()
                 option(.onDevice, "Apple's on-device model", OnDeviceEngine() == nil ? "Turn on Apple Intelligence in System Settings to use this." : "Nothing leaves this Mac. Answers are slower and less accurate, and it does not write a plan.", OnDeviceEngine() != nil)
                 Divider()
@@ -244,10 +269,10 @@ struct Setup: View {
             HStack {
                 Spacer()
                 if !first { Button("Cancel") { m.setup = false }.keyboardShortcut(.cancelAction) }
-                Button(first ? "Look at my disk" : "Save") {
+                Button(first ? "Continue" : "Save") {
                     let changed = m.engineName != choice.rawValue
                     m.engineName = choice.rawValue; m.setup = false
-                    if m.inv == nil { m.scan() } else if changed { m.plan = nil; if choice == .claude { Task { await m.makePlan() } } }
+                    if m.inv != nil, changed { m.plan = nil; if choice == .claude { Task { await m.makePlan() } } }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }.padding(26).frame(width: 580).interactiveDismissDisabled(first).onAppear { if !first { choice = m.kind } }

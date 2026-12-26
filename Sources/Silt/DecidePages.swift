@@ -19,6 +19,7 @@ struct Thumb: View {
         .frame(width: size.width, height: size.height).background(.quinary).clipShape(RoundedRectangle(cornerRadius: 6))
         .task(id: path) {
             guard image == nil else { return }
+            if isOnPhone(path) { image = await Handset.picture(path); return }
             let r = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: size, scale: 2, representationTypes: .thumbnail)
             image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: r).nsImage
         }
@@ -142,10 +143,10 @@ struct BigRow: View {
         }
         .padding(.vertical, 10)
         .background(m.focus?.path == file.path ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
-        .contextMenu { Button("Show in Finder") { reveal(file.path) } }
+        .contextMenu { RevealButton(path: file.path) }
     }
     var facts: String {
-        [file.opened.map { "Opened \(ago($0))" } ?? file.changed.map { "Saved \(ago($0)), not opened since" }, file.from.map { "from \($0)" }, place(file.path, m)].compactMap { $0 }.joined(separator: "  \u{00B7}  ")
+        [file.opened.map { "Opened \(ago($0))" } ?? file.changed.map { m.onPhone ? "Saved \(ago($0))" : "Saved \(ago($0)), not opened since" }, file.from.map { "from \($0)" }, place(file.path, m)].compactMap { $0 }.joined(separator: "  \u{00B7}  ")
     }
     var extra: String? {
         if let t = m.twins?.first(where: { $0.paths.contains(file.path) }), let other = t.paths.first(where: { $0 != file.path }) { return "The same file is also in \(place(other, m))" }
@@ -252,7 +253,7 @@ struct SetRow: View {
         }
         .padding(.vertical, 10)
         .contextMenu {
-            Button("Show in Finder") { reveal(set.path) }
+            RevealButton(path: set.path)
             Button("Show on the map") { m.mapPath = set.path; m.page = .map }
         }
     }
@@ -302,8 +303,8 @@ struct SetDetail: View {
             bar(shown)
         }
         .quickLookPreview($look)
-        .task { let s = set; let f = await Task.detached(priority: .userInitiated) { FileSets.list(s) }.value; files = f }
-        .onChange(of: m.removed.count) { files?.removeAll { FileID.of($0.path) == nil } }
+        .task { let s = set, i = m.inv; let f = await Task.detached(priority: .userInitiated) { FileSets.list(s, in: i) }.value; files = f }
+        .onChange(of: m.removed.count) { let out = PathSet(m.gone); files?.removeAll { m.onPhone ? out.covers($0.path) : FileID.of($0.path) == nil } }
     }
 
     static func year(_ f: SetFile) -> Int { Calendar.current.component(.year, from: f.date) }
@@ -355,10 +356,10 @@ struct SetDetail: View {
                     Text(listed ? "On the list" : "\(f.bytes.sizeText), \(f.date.formatted(.dateTime.month(.abbreviated).year()))").foregroundStyle(.secondary).lineLimit(1)
                 }.font(.caption)
                 Spacer(minLength: 0)
-                Button { look = URL(fileURLWithPath: f.path) } label: { Image(systemName: "eye") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Look at it").accessibilityLabel("Look at \(f.name)")
+                Button { m.peek(f.path) { look = $0 } } label: { if m.fetching == f.path { ProgressView().controlSize(.mini) } else { Image(systemName: "eye") } }.buttonStyle(.plain).foregroundStyle(.secondary).help("Look at it").accessibilityLabel("Look at \(f.name)")
             }.padding(.horizontal, 4)
         }
-        .contextMenu { Button("Show in Finder") { reveal(f.path) } }
+        .contextMenu { RevealButton(path: f.path) }
     }
 
     func line(_ f: SetFile) -> some View {
@@ -377,9 +378,9 @@ struct SetDetail: View {
                     Text(f.bytes.sizeText).monospacedDigit().fontWeight(.medium).frame(width: 76, alignment: .trailing)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(listed).accessibilityAddTraits(on ? .isSelected : [])
-            Button { look = URL(fileURLWithPath: f.path) } label: { Image(systemName: "eye") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Look at it").accessibilityLabel("Look at \(f.name)")
+            Button { m.peek(f.path) { look = $0 } } label: { if m.fetching == f.path { ProgressView().controlSize(.mini) } else { Image(systemName: "eye") } }.buttonStyle(.plain).foregroundStyle(.secondary).help("Look at it").accessibilityLabel("Look at \(f.name)")
         }.padding(.vertical, 6)
-        .contextMenu { Button("Show in Finder") { reveal(f.path) } }
+        .contextMenu { RevealButton(path: f.path) }
     }
     func sub(_ f: SetFile) -> String { let p = String((f.path as NSString).deletingLastPathComponent.dropFirst(set.path.count + 1)); return p.isEmpty ? Self.ending(f) : p }
 
@@ -399,7 +400,7 @@ struct SetDetail: View {
 struct AppsPage: View {
     @EnvironmentObject var m: Model
     static let groups: [(AppUse.Group, String, String)] = [
-        (.never, "Not opened", "This Mac has no record of you opening these."),
+        (.never, "Not opened", "There is no record of you opening these."),
         (.tried, "Opened once or twice, then left", "Apps you may have installed to try."),
         (.quiet, "Not opened for a month or more", "You used these before."),
         (.unclear, "Hard to tell", "The record and the app's own files do not agree. Updates clear the record."),
@@ -408,12 +409,12 @@ struct AppsPage: View {
     ]
     var body: some View {
         if m.inv == nil { ScrollView { Scanning().padding(28) } } else {
-            let real = m.apps.filter { !$0.shortcut }, open = real.filter { !m.decisions.settled($0.id, bytes: 0) }, kept = real.filter { m.decisions.settled($0.id, bytes: 0) }
+            let theirs = m.apps.filter { $0.phone?.own == false }, real = m.apps.filter { !$0.shortcut && $0.phone?.own != false }, open = real.filter { !m.decisions.settled($0.id, bytes: 0) }, kept = real.filter { m.decisions.settled($0.id, bytes: 0) }
             let links = m.apps.filter(\.shortcut), unused = m.appsToDecide
             let start = m.apps.compactMap(\.since).min()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    PageTitle(title: unused.isEmpty ? "Apps" : "\(unused.count) apps you may not need", detail: (start.map { "This Mac's record of what you open starts on \(day($0)). " } ?? "") + "Silt also looks at when each app last saved something.") {
+                    PageTitle(title: unused.isEmpty ? "Apps" : "\(unused.count) apps you may not need", detail: (start.map { "\(m.here.capitalized(first: true))'s record of what you open starts on \(day($0)). " } ?? "") + (m.onPhone ? "Sizes include what each app saved." : "Silt also looks at when each app last saved something.")) {
                         Text(total(unused).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit()
                     }
                     ForEach(m.leftBehind) { u in
@@ -431,6 +432,7 @@ struct AppsPage: View {
                         if !list.isEmpty { Fold(title: title, detail: detail, bytes: total(list), open: g == .never || g == .tried || g == .quiet) { ForEach(list) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
                     }
                     if !links.isEmpty { Fold(title: "Website shortcuts", detail: "Small apps Chrome made to open one website. Removing one does not touch the website or your account.", bytes: total(links), open: false) { ForEach(links) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
+                    if !theirs.isEmpty { Fold(title: "Came with the phone", detail: "Parts of Android and Samsung's software. Silt does not remove these.", bytes: total(theirs), open: false) { ForEach(theirs) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
                     if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt does not ask about them again.", bytes: total(kept), open: false) { ForEach(kept) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
                 }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
             }
@@ -457,6 +459,7 @@ struct AppRow: View {
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(use.item.bytes.sizeText).font(.title3.weight(.semibold)).monospacedDigit()
+                        if let a = use.phone, a.data >= 1_000_000 { Text("\(a.data.sizeText) of it is data").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
                         if use.dataBytes > 0 { Text("and \(use.dataBytes.sizeText) of data").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
                     }.fixedSize().layoutPriority(2)
                 }.contentShape(Rectangle())
@@ -464,17 +467,23 @@ struct AppRow: View {
             controls.frame(width: 196, alignment: .trailing)
         }
         .padding(.vertical, 10)
-        .contextMenu { Button("Show in Finder") { reveal(use.id) }; Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: use.id)) } }
+        .contextMenu { RevealButton(path: use.id); if use.phone == nil { Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: use.id)) } } }
     }
 
     @ViewBuilder var controls: some View {
         if m.decisions.settled(use.id, bytes: 0) { Button("Ask me again") { m.askAgain(use.id) } }
         else if use.item.verdict == .keep { Button("Why Silt keeps it") { m.focus = use.item } }
+        else if use.phone != nil, let d = m.basket.first(where: { $0.path == use.id + "/data" }) { Button("Data on the list") { m.drop([d]) }.tint(.leaving).help("Take it off the list") }
         else if m.covered(use.id) { Button("On the list") { m.drop([use.item] + use.data) }.tint(.leaving).help("Take it off the list") }
         else {
             HStack(spacing: 6) {
                 Button("Keep") { m.keep(use.id, bytes: 0) }
-                if use.password { Button("Remove in Finder") { m.handToFinder(use) }.help("macOS asks for your password to remove this app, and only Finder can do that") }
+                if use.phone != nil {
+                    Menu("Remove") {
+                        Button("Uninstall it, \(use.item.bytes.sizeText)") { m.add([use.item]) }
+                        if let d = m.inv?.items.first(where: { $0.path == use.id + "/data" }) { Button("Only clear its data, \(d.bytes.sizeText)") { m.add([d]) } }
+                    }.fixedSize()
+                } else if use.password { Button("Remove in Finder") { m.handToFinder(use) }.help("macOS asks for your password to remove this app, and only Finder can do that") }
                 else if use.data.isEmpty { Button("Remove") { m.add([use.item]) } }
                 else {
                     Menu("Remove") {

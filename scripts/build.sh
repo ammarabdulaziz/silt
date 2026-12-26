@@ -7,6 +7,8 @@ APP=build/Silt.app; rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents
 $SWIFT -parse-as-library -I build -L build -lSiltCore Sources/Silt/*.swift -o "$APP/Contents/MacOS/Silt" & A=$!
 (swiftc scripts/icon.swift -o build/icon && build/icon build/Silt.iconset && iconutil -c icns build/Silt.iconset -o "$APP/Contents/Resources/Silt.icns") & B=$!
 wait $A; wait $B
+# The part that runs on a phone. scripts/helper.sh makes it.
+cp Resources/phone.jar "$APP/Contents/Resources/phone.jar"
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -16,8 +18,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>Silt</string>
 <key>CFBundleIconFile</key><string>Silt</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.1</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>2.3</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>

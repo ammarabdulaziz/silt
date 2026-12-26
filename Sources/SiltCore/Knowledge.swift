@@ -5,6 +5,7 @@ public enum Category: String, CaseIterable, Codable, Sendable, Identifiable {
     case documents = "Documents", installers = "Installers and zips", chats = "Chats and mail", browsers = "Browsers"
     case models = "AI models", dev = "Developer tools", apps = "Apps", appData = "App data", backups = "Backups", system = "macOS"
     public var id: String { rawValue }
+    public func name(_ onPhone: Bool) -> String { self == .system && onPhone ? "Android" : rawValue }
 
     static func of(_ k: Kind?) -> Category {
         switch k {

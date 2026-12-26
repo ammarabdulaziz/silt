@@ -52,7 +52,7 @@ public enum BigFiles {
                     standing = .alone; item = i
                 } else { standing = .kept }
             }
-            let meta = MDItemCreate(nil, path as CFString)
+            let meta = inv.phone == nil ? MDItemCreate(nil, path as CFString) : nil
             var f = BigFile(path: path, bytes: n.size, kind: kind, standing: standing, item: item, holder: own == nil ? holder : (own!.verdict == .keep ? own : nil), changed: n.changedDate)
             f.opened = meta.flatMap { MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date }
             if standing == .alone, let urls = meta.flatMap({ MDItemCopyAttribute($0, kMDItemWhereFroms) as? [String] }) {
@@ -180,9 +180,11 @@ public enum FileSets {
                 inner(); return
             }
             let most = n.children.lazy.filter(\.isDir).map { split($0.tallies).values.reduce(Int64(0)) { $0 + $1.bytes } }.max() ?? 0
+            // On a phone, chat folders are kept as a whole but sorted through one by one.
+            if inv.phone != nil, holder?.verdict == .keep, inv.items.contains(where: { $0.canGo && $0.path.hasPrefix(path + "/") }) { inner(); return }
             guard most * 10 < total * 8, let (s, v) = parts.max(by: { $0.value.bytes < $1.value.bytes }), v.bytes * 10 >= total * 6, enough(v) else { inner(); return }
             let kept = holder?.verdict == .keep
-            var item = kept ? nil : inv.item(at: path, rail: rail)
+            var item = kept || holder?.whole == false && own != nil ? nil : inv.item(at: path, rail: rail)
             if own == nil, item != nil { item!.what = "A folder with \(n.files.formatted()) files in \(holder!.title)."; item!.effect = "You lose it unless you have another copy." }
             out.append(FileSet(path: path, sort: s, loose: false, count: v.count, bytes: v.bytes, endings: v.endings, otherBytes: max(0, n.size - v.bytes), inProject: holder?.category == .projects, item: item, keeper: kept ? holder : nil,
                                changed: n.changedDate, samples: samples(n, path, s, deep: true)))
@@ -191,7 +193,7 @@ public enum FileSets {
         // What lies loose in a folder is quick to count exactly.
         out = out.compactMap { s in
             guard s.loose else { return s }
-            var s = s; let l = list(s, dates: false); s.count = l.count; s.bytes = l.reduce(0) { $0 + $1.bytes }
+            var s = s; let l = list(s, in: inv, dates: false); s.count = l.count; s.bytes = l.reduce(0) { $0 + $1.bytes }
             return s.bytes >= minimumBytes && s.count >= minimumCount ? s : nil
         }
         return out.sorted { $0.bytes > $1.bytes }
@@ -209,7 +211,15 @@ public enum FileSets {
     static func taken(_ path: String) -> Date? { MDItemCreate(nil, path as CFString).flatMap { MDItemCopyAttribute($0, kMDItemContentCreationDate) as? Date } }
 
     /// The files of a set as they are now.
-    public static func list(_ set: FileSet, dates: Bool = true) -> [SetFile] {
+    public static func list(_ set: FileSet, in inv: Inventory? = nil, dates: Bool = true) -> [SetFile] {
+        // A phone was read once, in full. Each file is checked again before it moves.
+        if let phone = inv?.phone {
+            return phone.files(in: set.path, deep: !set.loose).compactMap { path, e in
+                let name = (path as NSString).lastPathComponent, kind = Kind.of(name)
+                guard FileSet.Sort.of(kind) == set.sort, e.size < Scanner.bigAt else { return nil }
+                return SetFile(path: path, bytes: e.size, date: named(name) ?? Date(timeIntervalSince1970: Double(e.changed)), kind: kind)
+            }.sorted { $0.bytes > $1.bytes }
+        }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .totalFileAllocatedSizeKey, .contentModificationDateKey, .creationDateKey]
         guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: set.path), includingPropertiesForKeys: Array(keys), options: set.loose ? [.skipsSubdirectoryDescendants] : []) else { return [] }
         var out: [SetFile] = []
@@ -233,13 +243,13 @@ public enum FileSets {
     }
 
     /// Turns picked files into items, leaving out anything the rules refuse.
-    public static func items(_ files: [SetFile], from set: FileSet, rail: Guardrail) -> [Item] {
+    public static func items(_ files: [SetFile], from set: FileSet, rail: Guardrail, in inv: Inventory? = nil) -> [Item] {
         guard set.keeper == nil else { return [] }
         return files.compactMap { f in
             guard (try? rail.check(f.path, quick: true)) != nil else { return nil }
             var i = Item(path: f.path, title: f.name, category: .of(f.kind), bytes: f.bytes, ownBytes: 0, changed: f.date, verdict: .yours,
                          what: Sorter.describe(f.kind, (f.name as NSString).pathExtension.lowercased()), effect: "You lose it unless you have another copy.")
-            i.isFolder = false; i.fileID = FileID.of(f.path); i.batch = set.path; i.owners = set.item?.owners ?? []
+            i.isFolder = false; i.fileID = inv.map { $0.fileID(f.path) } ?? FileID.of(f.path); i.batch = set.path; i.owners = set.item?.owners ?? []
             return i
         }
     }
@@ -271,6 +281,8 @@ public struct AppUse: Identifiable, Sendable {
     /// A tiny app Chrome made to open one website.
     public var shortcut = false
     public var fromStore = false
+    /// Only known for a phone.
+    public var phone: PhoneApp?
     /// Folders it made in the Library that may go with it.
     public var data: [Item] = []
     public var dataBytes: Int64 { data.reduce(0) { $0 + $1.bytes } }
@@ -374,10 +386,11 @@ public struct Decisions: Codable, Sendable {
     public func settled(_ id: String, bytes: Int64) -> Bool { kept[id].map { $0 == 0 || Double(bytes) <= Double($0) * 1.2 } ?? false }
     public var paths: [String] { kept.keys.filter { !$0.contains("#") } }
 
-    static var file: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Silt/kept.json") }
-    public static func load() -> Decisions { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Decisions.self, from: $0) } ?? Decisions() }
-    public func save() {
-        try? FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(self).write(to: Self.file, options: .atomic)
+    static func file(_ phone: String?) -> URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Silt/kept\(phone.map { "-" + $0 } ?? "").json") }
+    /// Each phone has its own list, by serial number.
+    public static func load(_ phone: String? = nil) -> Decisions { (try? Data(contentsOf: file(phone))).flatMap { try? JSONDecoder().decode(Decisions.self, from: $0) } ?? Decisions() }
+    public func save(_ phone: String? = nil) {
+        try? FileManager.default.createDirectory(at: Self.file(phone).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(self).write(to: Self.file(phone), options: .atomic)
     }
 }
