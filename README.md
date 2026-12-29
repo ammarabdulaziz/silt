@@ -4,10 +4,8 @@ A disk cleaner for Mac and Android that explains what everything is before you r
 
 ## Install
 
-The downloads are in [silt-releases](https://github.com/ammarabdulaziz/silt-releases).
-
-- **[Download for Android](https://github.com/ammarabdulaziz/silt-releases/releases/latest/download/Silt-android.apk)** (Android 14 or newer)
-- **[Download for Mac](https://github.com/ammarabdulaziz/silt-releases/releases/latest/download/Silt-mac.dmg)** (Apple silicon, macOS 26 or newer)
+- **[Download for Android](https://github.com/ammarabdulaziz/silt/releases/latest/download/Silt-android.apk)** (Android 14 or newer)
+- **[Download for Mac](https://github.com/ammarabdulaziz/silt/releases/latest/download/Silt-mac.dmg)** (Apple silicon, macOS 26 or newer)
 
 The Mac app isn't signed by Apple. If macOS refuses to open it, go to System Settings, Privacy and Security, and choose Open Anyway.
 
@@ -22,7 +20,7 @@ The Mac app isn't signed by Apple. If macOS refuses to open it, go to System Set
 - `scripts/checks.sh phone-moves <serial>` checks removing and putting back on a phone, using only files it makes itself. **Adding a package name also clears every app's temporary files, clears that app's data and uninstalls it**, so use a test phone and a test app for that.
 - `SILT_PHONE=<serial> scripts/snap.sh` pictures the phone pages into `build/snap-<serial>`.
 - `scripts/apk.sh` builds the Android app into `build/Silt.apk`. `scripts/apk.sh test` runs its checks. `scripts/apk.sh install` also puts it on the connected phone. It needs Java 17 and the Android SDK.
-- `scripts/release.sh` builds both downloads into `dist/`. The page for them is ammarabdulaziz.com/apps/silt, and the files go in the `silt-releases` repo. It only works with the owner's signing key. An app you build yourself is signed with your own key, so uninstall the official Android app before installing it.
+- `scripts/release.sh` builds both downloads into `dist/`. The page for them is ammarabdulaziz.com/apps/silt, and the files go in a new release here. It only works with the owner's signing key. An app you build yourself is signed with your own key, so uninstall the official Android app before installing it.
 - `scripts/helper.sh` rebuilds `Resources/phone.jar` from `phone/Helper.java`. It needs Java and the Android SDK, and only matters after changing that file.
 
 ## How it works
@@ -72,3 +70,7 @@ An app on the phone may do less than the Mac can over USB:
 - It can clear only the temporary files that apps keep in shared storage. For the rest, and for an app's data, Silt opens that app's page and you clear it there.
 
 Rebuilding changes the Mac app's signature, so macOS asks for Full Disk Access again.
+
+## License
+
+The code is under the [MIT License](LICENSE). The Urbanist font has its own, the SIL Open Font License in `Resources/fonts/OFL.txt`.
