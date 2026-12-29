@@ -1,6 +1,17 @@
 # Silt
 
-A disk cleaner for your Mac, and for an Android phone plugged into it, that explains what everything is before you remove it.
+A disk cleaner for Mac and Android that explains what everything is before you remove it. The Mac app can also clean an Android phone plugged into it.
+
+## Install
+
+The downloads are in [silt-releases](https://github.com/ammarabdulaziz/silt-releases).
+
+- **[Download for Android](https://github.com/ammarabdulaziz/silt-releases/releases/latest/download/Silt-android.apk)** (Android 14 or newer)
+- **[Download for Mac](https://github.com/ammarabdulaziz/silt-releases/releases/latest/download/Silt-mac.dmg)** (Apple silicon, macOS 26 or newer)
+
+The Mac app isn't signed by Apple. If macOS refuses to open it, go to System Settings, Privacy and Security, and choose Open Anyway.
+
+## Build
 
 - `scripts/build.sh` builds `build/Silt.app`. It needs only Apple's Command Line Tools.
 - `scripts/checks.sh` runs the safety checks in a throwaway folder.
@@ -11,7 +22,7 @@ A disk cleaner for your Mac, and for an Android phone plugged into it, that expl
 - `scripts/checks.sh phone-moves <serial>` checks removing and putting back on a phone, using only files it makes itself. **Adding a package name also clears every app's temporary files, clears that app's data and uninstalls it**, so use a test phone and a test app for that.
 - `SILT_PHONE=<serial> scripts/snap.sh` pictures the phone pages into `build/snap-<serial>`.
 - `scripts/apk.sh` builds the Android app into `build/Silt.apk`. `scripts/apk.sh test` runs its checks. `scripts/apk.sh install` also puts it on the connected phone. It needs Java 17 and the Android SDK.
-- `scripts/release.sh` builds both downloads into `dist/`. The page for them is ammarabdulaziz.com/apps/silt, and the files go in the public `silt-releases` repo, because this one is private.
+- `scripts/release.sh` builds both downloads into `dist/`. The page for them is ammarabdulaziz.com/apps/silt, and the files go in the `silt-releases` repo. It only works with the owner's signing key. An app you build yourself is signed with your own key, so uninstall the official Android app before installing it.
 - `scripts/helper.sh` rebuilds `Resources/phone.jar` from `phone/Helper.java`. It needs Java and the Android SDK, and only matters after changing that file.
 
 ## How it works
