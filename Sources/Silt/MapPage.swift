@@ -19,7 +19,7 @@ struct MapPage: View {
                     ZStack(alignment: .topLeading) {
                         ForEach(Array(tiles.enumerated()), id: \.element.id) { n, t in
                             TileView(tile: t, size: rects[n].size, open: { if t.node?.isDir == true, t.node?.children.isEmpty == false { m.mapPath = t.path } })
-                                .frame(width: max(0, rects[n].width - 2), height: max(0, rects[n].height - 2)).offset(x: rects[n].minX, y: rects[n].minY)
+                                .frame(width: max(0, rects[n].width - 3), height: max(0, rects[n].height - 3)).offset(x: rects[n].minX, y: rects[n].minY)
                         }
                     }
                 }
@@ -36,7 +36,7 @@ struct MapPage: View {
             Menu(root == inv.home ? homeName : root == "/Applications" ? "Applications" : root == PhoneRules.apps ? "Apps" : root) {
                 Button(homeName) { m.mapPath = nil }
                 ForEach(inv.roots.dropFirst().filter { $0.size > 500_000_000 }, id: \.name) { r in Button("\(r.name == PhoneRules.apps ? "Apps" : r.name)  \(r.size.sizeText)") { m.mapPath = r.name } }
-            }.menuStyle(.button).fixedSize()
+            }.fixedSize()
             ForEach(Array(parts.enumerated()), id: \.offset) { n, p in
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                 Button(p) { m.mapPath = root + "/" + parts[0...n].joined(separator: "/") }.buttonStyle(.plain).fontWeight(n == parts.count - 1 ? .semibold : .regular).lineLimit(1)
@@ -109,24 +109,24 @@ struct TileView: View {
                     let area = CGRect(x: 5, y: 40, width: s.width - 10, height: s.height - 45)
                     for (n, r) in MapPage.layout(tile.inner.map { Double($0.1) }, in: area).enumerated() where r.width > 5 && r.height > 5 {
                         let box = r.insetBy(dx: 1, dy: 1)
-                        c.fill(Path(roundedRect: box, cornerRadius: 2), with: .color(.white.opacity(0.13)))
+                        c.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(.white.opacity(0.13)))
                         if box.width > 56, box.height > 18 {
                             var inside = c; inside.clip(to: Path(box.insetBy(dx: 4, dy: 2)))
-                            inside.draw(Text(tile.inner[n].0).font(.system(size: 10.5).width(.condensed)).foregroundStyle(.white.opacity(0.9)), at: CGPoint(x: box.minX + 5, y: box.minY + 3), anchor: .topLeading)
+                            inside.draw(Text(tile.inner[n].0).font(.ui(11)).foregroundStyle(.white.opacity(0.9)), at: CGPoint(x: box.minX + 5, y: box.minY + 3), anchor: .topLeading)
                         }
                     }
                 }.allowsHitTesting(false)
             }
             if size.width > 44, size.height > 22 {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(tile.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    if size.height > 38 { Text(tile.bytes.sizeText).font(.system(size: 11)).monospacedDigit().opacity(0.9) }
-                }.fontWidth(.condensed).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 5)
+                    Text(tile.name).font(.ui(13, .bold)).lineLimit(1)
+                    if size.height > 38 { Text(tile.bytes.sizeText).font(.ui(12, .semibold)).monospacedDigit().opacity(0.9) }
+                }.foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 5)
             }
-            if going { Color.leaving.opacity(0.82); if size.width > 60, size.height > 30 { Label("On the list", systemImage: "checkmark.circle.fill").font(.callout.bold()).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity) } }
+            if going { Color.leaving.opacity(0.82); if size.width > 60, size.height > 30 { Label("On the list", systemImage: "checkmark.circle.fill").font(.ui(13, .bold)).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity) } }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay { if picked { RoundedRectangle(cornerRadius: 4).strokeBorder(.primary, lineWidth: 3) } }
+        .clipShape(RoundedRectangle(cornerRadius: min(12, min(size.width, size.height) / 4)))
+        .overlay { if picked { RoundedRectangle(cornerRadius: min(12, min(size.width, size.height) / 4)).strokeBorder(.primary, lineWidth: 3) } }
         .contentShape(Rectangle())
         .onHover { over = $0 }
         .onTapGesture(count: 2, perform: open)

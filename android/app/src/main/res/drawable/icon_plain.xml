@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="1024" android:viewportHeight="1024">
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="1024" android:viewportHeight="1024">
 <group android:scaleX="0.62" android:scaleY="0.62" android:pivotX="512" android:pivotY="512">
-<path android:fillColor="#66000000" android:pathData="M224,448 h244 a28,28 0 0 1 28,28 v324 a28,28 0 0 1 -28,28 h-244 a28,28 0 0 1 -28,-28 v-324 a28,28 0 0 1 28,-28 z"/>
-<path android:fillColor="#66000000" android:pathData="M224,196 h244 a28,28 0 0 1 28,28 v172 a28,28 0 0 1 -28,28 h-244 a28,28 0 0 1 -28,-28 v-172 a28,28 0 0 1 28,-28 z"/>
-<path android:fillColor="#66000000" android:pathData="M548,658 h252 a28,28 0 0 1 28,28 v114 a28,28 0 0 1 -28,28 h-252 a28,28 0 0 1 -28,-28 v-114 a28,28 0 0 1 28,-28 z"/>
-<path android:fillColor="#66000000" android:pathData="M548,448 h86 a28,28 0 0 1 28,28 v130 a28,28 0 0 1 -28,28 h-86 a28,28 0 0 1 -28,-28 v-130 a28,28 0 0 1 28,-28 z"/>
-<path android:fillColor="#66000000" android:pathData="M714,448 h86 a28,28 0 0 1 28,28 v130 a28,28 0 0 1 -28,28 h-86 a28,28 0 0 1 -28,-28 v-130 a28,28 0 0 1 28,-28 z"/>
-<group android:rotation="-9" android:pivotX="684" android:pivotY="294">
-<path android:fillColor="#FF000000" android:pathData="M562,176 h244 a28,28 0 0 1 28,28 v168 a28,28 0 0 1 -28,28 h-244 a28,28 0 0 1 -28,-28 v-168 a28,28 0 0 1 28,-28 z"/>
+<path android:fillColor="#66000000" android:pathData="M264,464 h192 a44,44 0 0 1 44,44 v252 a44,44 0 0 1 -44,44 h-192 a44,44 0 0 1 -44,-44 v-252 a44,44 0 0 1 44,-44 z"/>
+<path android:fillColor="#66000000" android:pathData="M264,220 h192 a44,44 0 0 1 44,44 v130 a44,44 0 0 1 -44,44 h-192 a44,44 0 0 1 -44,-44 v-130 a44,44 0 0 1 44,-44 z"/>
+<path android:fillColor="#66000000" android:pathData="M570,542 h190 a44,44 0 0 1 44,44 v174 a44,44 0 0 1 -44,44 h-190 a44,44 0 0 1 -44,-44 v-174 a44,44 0 0 1 44,-44 z"/>
+<group android:rotation="-10" android:pivotX="677" android:pivotY="342">
+<path android:fillColor="#FF000000" android:pathData="M576,222 h202 a44,44 0 0 1 44,44 v152 a44,44 0 0 1 -44,44 h-202 a44,44 0 0 1 -44,-44 v-152 a44,44 0 0 1 44,-44 z"/>
 </group>
 </group>
 </vector>

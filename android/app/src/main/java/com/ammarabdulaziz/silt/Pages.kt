@@ -2,6 +2,7 @@ package com.ammarabdulaziz.silt
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,7 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,7 +51,7 @@ private val edge = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)
     Scaffold(
         snackbarHost = { SnackbarHost(bar) },
         topBar = {
-            TopAppBar(title = { if (page == Page.Tabs) Text("Silt", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleMedium) },
+            TopAppBar(title = { if (page == Page.Tabs) Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.logo), null, Modifier.padding(start = 4.dp, end = 10.dp).size(32.dp)); Text("Silt", style = MaterialTheme.typography.titleLarge) } },
                 navigationIcon = { if (page != Page.Tabs) IconButton({ m.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 actions = {
                     if (page == Page.Tabs) {
@@ -123,28 +126,36 @@ private val edge = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)
     val kinds = remember(inv) { inv.order().map { it to inv.bytes(it) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = edge) {
         item {
-            Title("${m.free.sizeText} free", "of ${m.total.sizeText} on ${m.phone.name}")
-            Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                kinds.forEach { (c, b) -> Box(Modifier.weight(maxOf(b.toFloat() / inv.total, 0.004f)).fillMaxHeight().background(c.color).clickable(onClickLabel = c.title) { m.go(Page.Kind(c)) }) }
-                Box(Modifier.weight(maxOf(m.free.toFloat() / inv.total, 0.004f)).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant))
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp).slab().padding(20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Dial(if (m.total > 0) 1f - m.free.toFloat() / m.total else 0f, 118.dp)
+                Column(Modifier.weight(1f).padding(start = 18.dp)) { Text("${m.free.sizeText} free", color = Color.White, style = MaterialTheme.typography.headlineMedium); Text("of ${m.total.sizeText} on ${m.phone.name}", color = onSlab, style = MaterialTheme.typography.bodyLarge) }
             }
-            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                kinds.forEach { (c, b) -> Box(Modifier.weight(maxOf(b.toFloat() / inv.total, 0.004f)).fillMaxHeight().background(c.color).clickable(onClickLabel = c.title) { m.go(Page.Kind(c)) }) }
+                Box(Modifier.weight(maxOf(m.free.toFloat() / inv.total, 0.004f)).fillMaxHeight().background(Color.White.copy(alpha = 0.09f)))
+            }
+            }
+            Spacer(Modifier.height(12.dp))
         }
-        items(if (every) kinds else kinds.take(5), key = { it.first.name }) { (c, b) ->
-            Row(Modifier.fillMaxWidth().clickable { m.go(Page.Kind(c)) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        item { Column(Modifier.clip(RoundedCornerShape(20.dp)).background(panel).padding(vertical = 6.dp)) { (if (every) kinds else kinds.take(5)).forEach { (c, b) ->
+            Row(Modifier.fillMaxWidth().clickable { m.go(Page.Kind(c)) }.heightIn(min = 48.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(c.color)); Text(c.title, Modifier.weight(1f).padding(horizontal = 12.dp)); Text(b.sizeText, style = MaterialTheme.typography.titleSmall)
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = quiet)
             }
-        }
-        if (kinds.size > 5) item { TextButton({ every = !every }, contentPadding = PaddingValues(0.dp)) { Text(if (every) "Show fewer" else "Show all ${kinds.size} kinds") } }
+        }; if (kinds.size > 5) TextButton({ every = !every }, Modifier.padding(start = 4.dp)) { Text(if (every) "Show fewer" else "Show all ${kinds.size} kinds") } } }
         item {
             Heading("Decide for yourself")
             val big = l.big.filter { it.standing == BigFile.Standing.Alone && !m.decisions.settled(it.path, it.bytes) }; val sets = l.sets.filter { !m.decisions.settled(it.id, it.bytes) }; val apps = m.unused(l)
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).background(panel)) {
-                Door(Icons.AutoMirrored.Outlined.InsertDriveFile, "Large files", if (big.isEmpty()) "Nothing left to decide" else count(big.size, "file"), big.sumOf { it.bytes }) { m.go(Page.Big) }; Hair(56.dp)
-                Door(Icons.Outlined.PhotoLibrary, "Many small files", if (sets.isEmpty()) "Nothing left to decide" else count(sets.size, "folder"), sets.sumOf { it.bytes }) { m.go(Page.Sets) }; Hair(56.dp)
-                Door(Icons.Outlined.Apps, "Unused apps", if (!l.seesUse) "Needs usage access" else if (apps.isEmpty()) "Nothing left to decide" else count(apps.size, "app"), apps.sumOf { it.item.bytes }) { m.go(Page.Apps) }; Hair(56.dp)
-                Door(Icons.Outlined.ContentCopy, "Duplicates", m.twins?.let { if (it.isEmpty()) "No identical files" else count(it.size, "set") } ?: "Comparing files", m.twins?.sumOf { it.extra } ?: 0) { m.go(Page.Twins) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Door(Wash.Silver, Icons.AutoMirrored.Outlined.InsertDriveFile, "Large files", if (big.isEmpty()) "Nothing left to decide" else count(big.size, "file"), big.sumOf { it.bytes }) { m.go(Page.Big) }
+                Door(Wash.Sky, Icons.Outlined.PhotoLibrary, "Many small files", if (sets.isEmpty()) "Nothing left to decide" else count(sets.size, "folder"), sets.sumOf { it.bytes }) { m.go(Page.Sets) }
+                }
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Door(Wash.Amber, Icons.Outlined.Apps, "Unused apps", if (!l.seesUse) "Needs usage access" else if (apps.isEmpty()) "Nothing left to decide" else count(apps.size, "app"), apps.sumOf { it.item.bytes }) { m.go(Page.Apps) }
+                Door(Wash.Violet, Icons.Outlined.ContentCopy, "Duplicates", m.twins?.let { if (it.isEmpty()) "No identical files" else count(it.size, "set") } ?: "Comparing files", m.twins?.sumOf { it.extra } ?: 0) { m.go(Page.Twins) }
+                }
             }
             Heading(if (m.plan == null) "Good places to start" else "Claude's plan for this phone")
             if (m.planning) Doing("Claude is writing a plan for this phone") else if (m.hasKey) Plain(if (m.plan == null) "Ask Claude for a plan" else "New plan") { m.makePlan() }
@@ -153,25 +164,24 @@ private val edge = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)
         }
         val steps = m.plan?.second ?: m.steps
         if (steps.isEmpty()) item { Text(if (m.twins == null) "Comparing files to find copies" else "Silt found nothing obvious to remove. The lists above show where the space goes.", color = quiet) }
-        steps.forEach { s ->
+        steps.forEachIndexed { n, s ->
             item(key = s.id) {
                 val all = s.items.isNotEmpty() && s.items.all { m.covered(it.path) }
-                Column {
-                    FoldHead(s.title, s.why, s.bytes, s.id in open) { open = if (s.id in open) open - s.id else open + s.id }
-                    Row(Modifier.padding(start = 24.dp, bottom = 10.dp)) { if (s.byHand) { if (s.id !in open) Plain("Show them") { open = open + s.id } } else if (all) OnList { m.drop(s.items) } else Plain("Add ${if (s.items.size == 1) "it" else "all ${s.items.size}"} to the list") { m.add(s.items) } }
-                    if (s.id !in open) Hair()
+                Column(Modifier.card()) {
+                    FoldHead(s.title, s.why, s.bytes, s.id in open, { Chip(s.items.firstOrNull()?.let { if (it.verdict == Verdict.Safe) it.verdict.icon else it.category.icon } ?: Icons.Outlined.Lightbulb, Wash.entries[n % Wash.entries.size]) }) { open = if (s.id in open) open - s.id else open + s.id }
+                    Row(Modifier.padding(start = 68.dp, end = 12.dp, bottom = 12.dp)) { if (s.byHand) { if (s.id !in open) Plain("Show them") { open = open + s.id } } else if (all) OnList { m.drop(s.items) } else Plain("Add ${if (s.items.size == 1) "it" else "all ${s.items.size}"} to the list") { m.add(s.items) } }
                 }
             }
-            if (s.id in open) { items(s.items, key = { s.id + it.path }) { ItemRow(m, it, 24.dp) }; item { Hair() } }
+            if (s.id in open) { items(s.items, key = { s.id + it.path }) { ItemRow(m, it, 16.dp) } }
         }
         if (m.twins == null && steps.isNotEmpty()) item { Doing("Comparing files to find copies") }
     }
 }
 fun Model.unused(l: Look) = if (!l.seesUse) emptyList() else l.apps.filter { it.app.own && (it.group == AppUse.Group.Never || it.group == AppUse.Group.Tried || it.group == AppUse.Group.Quiet) && !decisions.settled(it.app.path, 0) }
 
-@Composable private fun Door(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, d: String, b: Long, go: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = go).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(icon, null, tint = quiet); Column(Modifier.weight(1f).padding(horizontal = 16.dp)) { Text(t, style = MaterialTheme.typography.titleMedium); Text(d, color = quiet, style = MaterialTheme.typography.bodyMedium) }
-    if (b > 0) Text(b.sizeText, style = MaterialTheme.typography.titleSmall); Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = quiet)
+@Composable private fun RowScope.Door(w: Wash, icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, d: String, b: Long, go: () -> Unit) = Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(w.fill).clickable(onClick = go).padding(16.dp)) {
+    Icon(icon, null, Modifier.padding(bottom = 10.dp), tint = w.ink); Text(t, style = MaterialTheme.typography.titleMedium)
+    if (b > 0) Text(b.sizeText, style = MaterialTheme.typography.titleLarge); Text(d, color = quiet, style = MaterialTheme.typography.bodySmall)
 }
 
 // Ask
@@ -187,7 +197,7 @@ fun Model.unused(l: Look) = if (!l.seesUse) emptyList() else l.apps.filter { it.
                     else "Silt hands your question to ${if (m.phone.hasClaudeApp) "the Claude app" else "an AI app you choose"}, with a list of what takes space here: names, places, sizes and dates. The answer appears there${if (m.phone.hasClaudeApp) " and uses your subscription" else ""}.")
                 if (!m.hasKey) TextButton({ m.go(Page.Settings) }, contentPadding = PaddingValues(0.dp)) { Text("Get answers inside Silt instead") }
                 if (m.turns.isEmpty()) listOf("Free 20 GB without touching my photos or chats", "Which apps have I stopped using?", "Which year of camera videos takes the most space?", "What did I download and forget about?", "What in WhatsApp can go?").forEach { q ->
-                    Text(q, Modifier.fillMaxWidth().clickable { m.ask(q) }.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyLarge); Hair()
+                    Text(q, Modifier.card { m.ask(q) }.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
                 }
             }
             items(m.turns) { t ->
@@ -206,7 +216,7 @@ fun Model.unused(l: Look) = if (!l.seesUse) emptyList() else l.apps.filter { it.
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text(if (m.turns.isEmpty()) "Ask about your phone" else "Ask a follow-up") }, maxLines = 4, shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
+            OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text(if (m.turns.isEmpty()) "Ask about your phone" else "Ask a follow-up") }, maxLines = 4, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = panel, focusedContainerColor = panel, unfocusedBorderColor = line), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
             Spacer(Modifier.width(8.dp))
             if (m.isAsking) IconButton({ m.stopAsking() }) { Icon(Icons.Outlined.Stop, "Stop") } else FilledIconButton({ send() }, enabled = text.isNotBlank()) { Icon(if (m.hasKey) Icons.AutoMirrored.Outlined.Send else Icons.AutoMirrored.Outlined.OpenInNew, if (m.hasKey) "Ask" else "Ask in the Claude app") }
         }
@@ -224,18 +234,18 @@ fun Model.unused(l: Look) = if (!l.seesUse) emptyList() else l.apps.filter { it.
         Text("With your API key, plans and answers appear inside Silt. Anthropic bills each question to the key's account.", color = quiet, style = MaterialTheme.typography.bodyLarge); Spacer(Modifier.height(12.dp)); Plain("Forget the key") { m.forgetKey() }
     } else {
         Text("With an API key, plans and answers appear inside Silt. A key comes from the Claude Console and is billed by use. That is separate from a Claude subscription.", color = quiet, style = MaterialTheme.typography.bodyLarge); Spacer(Modifier.height(12.dp))
-        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true, shape = RoundedCornerShape(14.dp), visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { m.saveKey(key) }))
+        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = panel, focusedContainerColor = panel, unfocusedBorderColor = line), visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { m.saveKey(key) }))
         m.keyError?.let { Text(it, Modifier.padding(top = 8.dp)) }; Spacer(Modifier.height(12.dp))
         if (m.checkingKey) Doing("Checking the key") else Main("Save the key", enabled = key.isNotBlank()) { m.saveKey(key) }
     }
     Heading("What Claude gets")
     Text("Names, places, sizes and dates of files, chat files included, and the names of your apps. Only when you ask something. Never what is inside a file.", style = MaterialTheme.typography.bodyLarge)
     Heading("What Silt may see")
-    Allowed("All files", m.seesFiles) { m.open(m.phone.filesPage()) }; Hair(); Allowed("App sizes and use", m.seesUse) { m.open(m.phone.usePage()) }
+    Allowed("All files", m.seesFiles) { m.open(m.phone.filesPage()) }; Allowed("App sizes and use", m.seesUse) { m.open(m.phone.usePage()) }
     Heading("Kept by you")
     Text(if (m.decisions.kept.isEmpty()) "Things you choose to keep are never suggested or removed." else "You chose to keep ${count(m.decisions.kept.size, "thing")}. Silt does not suggest or remove them. Each list shows its own under “You keep these”.", style = MaterialTheme.typography.bodyLarge)
 }
-@Composable private fun Allowed(t: String, on: Boolean, go: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = go).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) { Text(t, Modifier.weight(1f)); Text(if (on) "Allowed" else "Not allowed", color = quiet); Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = quiet) }
+@Composable private fun Allowed(t: String, on: Boolean, go: () -> Unit) = Row(Modifier.card(go).heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text(t, Modifier.weight(1f)); Text(if (on) "Allowed" else "Not allowed", color = quiet); Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = quiet) }
 
 // Removed
 
@@ -255,12 +265,11 @@ fun Model.unused(l: Look) = if (!l.seesUse) emptyList() else l.apps.filter { it.
         }
         items(lumps, key = { it[0].trashed }) { g ->
             val r = g[0]; val folder = r.original.substringBeforeLast('/'); val t = if (g.size > 1) "${g.size.text} files from ${folder.substringAfterLast('/')}" else r.title
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.card().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Picture(r.trashed, Category.of(Kind.of(r.trashed)), Modifier.size(42.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(t, maxLines = 1, overflow = TextOverflow.MiddleEllipsis); Text(if (r.fromMac) "Removed with Silt on your Mac, ${r.bytes.sizeText}" else "${g.sumOf { it.bytes }.sizeText}, removed ${ago(r.date)}", color = quiet, style = MaterialTheme.typography.bodySmall) }
                 if (!r.fromMac) Plain("Put back") { m.putBack(g) }
             }
-            Hair(54.dp)
         }
     }
     if (asking) AlertDialog({ asking = false }, { TextButton({ asking = false; m.deleteForGood(here) }, colors = ButtonDefaults.textButtonColors(contentColor = leaving)) { Text("Delete for good") } }, dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
@@ -286,7 +295,7 @@ fun Model.unused(l: Look) = if (!l.seesUse) emptyList() else l.apps.filter { it.
                 val lumps = l.groupBy { it.batch ?: it.path }.values.flatMap { if (it.size > 1) listOf(it) else it.map(::listOf) }
                 items(lumps, key = { it[0].path }) { g ->
                     val i = g[0]; var show by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Row(Modifier.card().padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
                         Picture(i.path, i.category, Modifier.size(42.dp), i.isFolder)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(if (g.size > 1) "${g.size.text} files from ${i.batch!!.substringAfterLast('/')}" else i.title); Text(g.sumOf { it.bytes }.sizeText + "  ·  " + (m.look?.inv?.short(if (g.size > 1) i.batch!! else i.path) ?: ""), color = quiet, style = MaterialTheme.typography.bodySmall)

@@ -72,11 +72,11 @@ private fun <T> LazyListScope.fold(key: String, title: String, detail: String, l
         items(mine, key = { it.path }) { BigRow(m, l, it) }
         fold("kept", "You keep these", "Silt also refuses to remove a folder that holds one of them.", kept, kept.sumOf { it.bytes }, open, toggle, { it.path }) { BigRow(m, l, it) }
         fold("locked", "Silt leaves these alone", "Other parts of the phone look after them.", locked, locked.sumOf { it.bytes }, open, toggle, { it.path }) { f ->
-            Row(Modifier.fillMaxWidth().clickable { (f.holder ?: m.item(f.path))?.let { m.focus = it } }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(f.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis); Text(f.holder?.let { "Belongs to ${it.title}" } ?: l.inv.short(f.path), color = quiet, style = MaterialTheme.typography.bodySmall) }; Text(f.bytes.sizeText, style = MaterialTheme.typography.titleSmall) }
+            Row(Modifier.card { (f.holder ?: m.item(f.path))?.let { m.focus = it } }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(f.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis); Text(f.holder?.let { "Belongs to ${it.title}" } ?: l.inv.short(f.path), color = quiet, style = MaterialTheme.typography.bodySmall) }; Text(f.bytes.sizeText, style = MaterialTheme.typography.titleSmall) }
         }
     }
 }
-@Composable private fun BigRow(m: Model, l: Look, f: BigFile) = Column(Modifier.fillMaxWidth().clickable { m.focus = f.item }.padding(vertical = 12.dp)) {
+@Composable private fun BigRow(m: Model, l: Look, f: BigFile) = Column(Modifier.card { m.focus = f.item }.padding(12.dp)) {
     val twin = m.twins?.firstOrNull { f.path in it.paths }?.paths?.firstOrNull { it != f.path }
     Row {
         Picture(f.path, f.item?.category ?: Category.Documents, Modifier.size(88.dp, 66.dp), px = 300)
@@ -88,7 +88,6 @@ private fun <T> LazyListScope.fold(key: String, title: String, detail: String, l
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) { Choice(m, f.path, f.bytes, f.item) }
-    Hair()
 }
 
 // Many small files
@@ -101,7 +100,7 @@ private fun <T> LazyListScope.fold(key: String, title: String, detail: String, l
         fold("kept", "You keep these", "Silt asks again only if one grows by a fifth.", kept, kept.sumOf { it.bytes }, open, { k -> open = if (k in open) open - k else open + k }, { it.id }) { SetRow(m, l, it) }
     }
 }
-@Composable private fun SetRow(m: Model, l: Look, s: FileSet) = Column(Modifier.fillMaxWidth().clickable { m.go(Page.OneSet(s.id)) }.padding(vertical = 12.dp)) {
+@Composable private fun SetRow(m: Model, l: Look, s: FileSet) = Column(Modifier.card { m.go(Page.OneSet(s.id)) }.padding(12.dp)) {
     Row {
         if (s.sort == Sort.Media && s.count >= 4) Column(Modifier.size(88.dp, 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { for (r in 0..1) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) { for (c in 0..1) Picture(s.files[r * 2 + c].path, Category.Photos, Modifier.weight(1f).fillMaxHeight(), glyph = 14.dp) } }
         else Picture(s.files[0].path, Category.of(Kind.of(s.files[0].name)), Modifier.size(88.dp, 66.dp))
@@ -116,7 +115,6 @@ private fun <T> LazyListScope.fold(key: String, title: String, detail: String, l
         if (!m.decisions.settled(s.id, s.bytes) && s.item?.let { m.covered(it.path) } != true) Plain("Look through") { m.go(Page.OneSet(s.id)) }
         Choice(m, s.id, s.bytes, s.item, s.loose)
     }
-    Hair()
 }
 
 private enum class Order(val title: String) { Size("Largest first"), Oldest("Oldest first"), Newest("Newest first"), Name("Name") }
@@ -148,7 +146,7 @@ private enum class Order(val title: String) { Size("Largest first"), Oldest("Old
                 val act = Modifier.combinedClickable(onLongClickLabel = "Look at it", onLongClick = hold, onClick = tap).semantics { selected = on || listed; contentDescription = f.name }
                 if (media) Column(act) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.15f)) {
-                        Picture(path, Category.of(Kind.of(f.name)), Modifier.fillMaxSize().alpha(if (listed) 0.4f else 1f).then(if (on) Modifier.border(3.dp, leaving, RoundedCornerShape(8.dp)) else Modifier), px = 300)
+                        Picture(path, Category.of(Kind.of(f.name)), Modifier.fillMaxSize().alpha(if (listed) 0.4f else 1f).then(if (on) Modifier.border(3.dp, leaving, RoundedCornerShape(12.dp)) else Modifier), px = 300)
                         if (Kind.of(f.name) == Kind.Video) Icon(Icons.Outlined.PlayArrow, null, Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(6.dp)).size(20.dp), tint = Color.White)
                         if (on || listed) Icon(Icons.Filled.CheckCircle, null, Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.White, RoundedCornerShape(12.dp)), tint = leaving)
                     }
@@ -196,7 +194,7 @@ private val groups = listOf(
         fold("kept", "You keep these", "Silt does not ask about them again.", kept, sum(kept), open, toggle, { it.app.id }) { AppRow(m, it) }
     }
 }
-@Composable private fun AppRow(m: Model, u: AppUse) = Column(Modifier.fillMaxWidth().clickable { m.focus = u.item }.padding(vertical = 12.dp)) {
+@Composable private fun AppRow(m: Model, u: AppUse) = Column(Modifier.card { m.focus = u.item }.padding(12.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Picture(u.app.path, Category.Apps, Modifier.size(44.dp))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(u.app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); m.note(u.app.path)?.let { Text(it.what, style = MaterialTheme.typography.bodyMedium) }; Text(u.evidence, color = quiet, style = MaterialTheme.typography.bodySmall) }
@@ -206,7 +204,6 @@ private val groups = listOf(
         val on = m.covered(u.app.path); if (!on && !m.decisions.settled(u.app.path, 0) && u.app.data - u.app.cache >= 5_000_000) Plain("Clear data") { m.openData(u.app.id) }
         Choice(m, u.app.path, 0, u.item)
     }
-    Hair()
 }
 
 // Duplicates
@@ -218,11 +215,11 @@ private val groups = listOf(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = edge) {
         item {
             Title("Duplicates", if (twins.isEmpty()) "No identical files or folders." else "${count(twins.size, "set")} of identical files and folders, compared byte for byte. One copy of each stays.", if (twins.isEmpty()) null else extras.sumOf { it.bytes })
-            if (extras.isNotEmpty()) { if (extras.all { m.covered(it.path) }) OnList { m.drop(extras) } else Plain("Add all extra copies") { m.add(extras) } }
+            if (extras.isNotEmpty()) { if (extras.all { m.covered(it.path) }) OnList { m.drop(extras) } else Plain("Add all extra copies") { m.add(extras) }; Spacer(Modifier.height(10.dp)) }
         }
         items(twins, key = { it.id }) { g ->
             val keep = m.keeps[g.id]?.takeIf { it in g.paths } ?: g.keep; val out = m.extras(g)
-            Column(Modifier.padding(vertical = 14.dp)) {
+            Column(Modifier.card().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Picture(keep, Category.of(g.kind), Modifier.size(52.dp), g.isFolder)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(keep.substringAfterLast('/'), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis); Text("${g.paths.size} copies of ${g.bytes.sizeText} each", color = quiet, style = MaterialTheme.typography.bodyMedium) }
@@ -238,7 +235,6 @@ private val groups = listOf(
                 }
                 if (out.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { if (out.all { m.covered(it.path) }) OnList { m.drop(out) } else Plain(if (g.paths.size == 2) "Remove the other" else "Remove the others") { m.add(out) } }
             }
-            Hair()
         }
     }
 }
@@ -265,7 +261,7 @@ private class Line(val id: String, val lead: Item?, val title: String, val items
     LazyColumn(Modifier.fillMaxSize(), contentPadding = edge) {
         item {
             Title(c.title, about(c), inv.bytes(c))
-            if (inv.items.count { it.category == c } > 5) OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), placeholder = { Text("Find in this list") }, singleLine = true, shape = RoundedCornerShape(14.dp), leadingIcon = { Icon(Icons.Outlined.Search, null) })
+            if (inv.items.count { it.category == c } > 5) OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), placeholder = { Text("Find in this list") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = panel, focusedContainerColor = panel, unfocusedBorderColor = line), leadingIcon = { Icon(Icons.Outlined.Search, null) })
             Row(Modifier.padding(vertical = 8.dp)) { Choose(order, listOf(0 to "Largest first", 1 to "Longest unused first", 2 to "Name")) { order = it } }
             if (c == Category.AppData) Describe(m, "Ask Claude what the unknown ones are", inv.items.any { !it.known && m.note(it.path) == null }) { m.describeFolders() }
             if (rows.isEmpty()) Text(if (find.isBlank()) "Nothing large enough to list here." else "Nothing here matches “$find”.", color = quiet)
@@ -275,9 +271,8 @@ private class Line(val id: String, val lead: Item?, val title: String, val items
             item(key = r.id) {
                 if (r.lead != null) ItemRow(m, r.lead) else { val on = r.items.filter { it.canGo }; FoldHead(r.title, count(r.items.size, "item"), r.bytes, shown) { open = if (r.id in open) open - r.id else open + r.id }; if (on.isNotEmpty()) Row(Modifier.padding(start = 24.dp, bottom = 8.dp)) { if (on.all { m.covered(it.path) }) OnList { m.drop(on) } else Plain("Add all ${on.size} to the list") { m.add(on) } } }
                 if (r.lead != null && r.items.isNotEmpty() && !shown) TextButton({ open = open + r.id }, Modifier.padding(start = 42.dp)) { Text("Show ${count(r.items.size, "part")} of it") }
-                if (r.items.isEmpty() || !shown) Hair(54.dp)
             }
-            if (shown && r.items.isNotEmpty()) { items(r.items, key = { "in" + it.path }) { ItemRow(m, it, 24.dp) }; item { Hair() } }
+            if (shown && r.items.isNotEmpty()) { items(r.items, key = { "in" + it.path }) { ItemRow(m, it, 16.dp) } }
         }
         item {
             val s = inv.small[c] ?: 0
@@ -314,7 +309,7 @@ private class Tile(val name: String, val path: String?, val bytes: Long, val col
 }
 @Composable private fun TileBox(m: Model, t: Tile, w: Float, h: Float) {
     val going = t.path != null && m.covered(t.path); val learn = { t.path?.let { p -> m.item(p)?.let { m.focus = it } }; Unit }; val into = { if (t.folder) m.mapPath = t.path!! else learn() }
-    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(5.dp)).background(if (going) leaving else t.color).then(if (t.path == null) Modifier else Modifier.combinedClickable(onClickLabel = if (t.folder) "Go inside" else "Learn about it", onLongClickLabel = "Learn about it", onLongClick = learn, onClick = into)).semantics { contentDescription = "${t.name}, ${t.bytes.sizeText}" }) {
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape((minOf(w, h) / 4).coerceIn(2f, 12f).dp)).background(if (going) leaving else t.color).then(if (t.path == null) Modifier else Modifier.combinedClickable(onClickLabel = if (t.folder) "Go inside" else "Learn about it", onLongClickLabel = "Learn about it", onLongClick = learn, onClick = into)).semantics { contentDescription = "${t.name}, ${t.bytes.sizeText}" }) {
         val ink = if (going) onLeaving else Color.White
         // A faint look at what is inside, so big folders are not blank.
         if (w > 110 && h > 100 && t.inner.size > 1 && !going) BoxWithConstraints(Modifier.fillMaxSize().padding(start = 5.dp, end = 5.dp, top = 42.dp, bottom = 5.dp)) {

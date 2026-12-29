@@ -55,6 +55,8 @@ struct Found: @unchecked Sendable {
     @Published var filesSeen = 0
     @Published var bytesSeen: Int64 = 0
     @Published var disk = Disk.capacity()
+    /// How much of it is in use, from 0 to 1.
+    var full: Double { disk.total > 0 ? Double(disk.total - disk.free) / Double(disk.total) : 0 }
 
     @Published var steps: [Step] = []
     @Published var plan: (summary: String, steps: [Step])?

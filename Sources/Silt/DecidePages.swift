@@ -16,7 +16,7 @@ struct Thumb: View {
         ZStack {
             if let image { Image(nsImage: image).resizable().scaledToFill() } else { FileIcon(path: path, size: min(size.width, size.height) * 0.7) }
         }
-        .frame(width: size.width, height: size.height).background(.quinary).clipShape(RoundedRectangle(cornerRadius: 6))
+        .frame(width: size.width, height: size.height).background(Theme.press).clipShape(RoundedRectangle(cornerRadius: size.width > 60 ? 12 : 6))
         .task(id: path) {
             guard image == nil else { return }
             if isOnPhone(path) { image = await Handset.picture(path); return }
@@ -36,7 +36,7 @@ struct Choice: View {
     var body: some View {
         HStack(spacing: 6) {
             if m.decisions.settled(id, bytes: bytes) { Button("Ask me again") { m.askAgain(id) } }
-            else if let item, m.covered(item.path) { Button("On the list") { m.drop([item]) }.tint(.leaving).disabled(!m.inBasket(item)).help("Take it off the list") }
+            else if let item, m.covered(item.path) { Button("On the list") { m.drop([item]) }.buttonStyle(.onList()).disabled(!m.inBasket(item)).help("Take it off the list") }
             else {
                 Button("Keep") { m.keep(id, bytes: bytes) }.help("Silt stops asking about this one")
                 if let item { Button("Remove") { m.askAgain(id); m.add([item]) }.help("Add to the list. Nothing goes until you review it") }
@@ -57,15 +57,15 @@ struct Fold<Content: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary).rotationEffect(.degrees(open ? 90 : 0))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.title3.bold())
+                        Text(title).font(.ui(17, .bold))
                         Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: 600, alignment: .leading)
                     }
                     Spacer(minLength: 12)
-                    if let bytes { Text(bytes.sizeText).font(.title3.weight(.semibold)).monospacedDigit() }
-                }.padding(.vertical, 8).contentShape(Rectangle())
+                    if let bytes { Text(bytes.sizeText).font(.ui(17, .semibold)).monospacedDigit() }
+                }.padding(.vertical, 10).padding(.horizontal, 12).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint(open ? "Hides the list" : "Shows the list")
-            if open { LazyVStack(spacing: 0) { content() }.padding(.top, 4) }
-        }
+            if open { LazyVStack(spacing: 0) { content() }.padding(.top, 2) }
+        }.box()
     }
 }
 
@@ -100,19 +100,19 @@ struct BigPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     PageTitle(title: open.isEmpty ? "Large files" : "\(open.count) large file\(open.count == 1 ? "" : "s") to decide on",
-                              detail: "Each one takes real space by itself. Choose Keep and Silt will not ask about it again.") { Text(sum(open).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit() }
+                              detail: "Each one takes real space by itself. Choose Keep and Silt will not ask about it again.") { Text(sum(open).sizeText).font(.ui(28, .bold)).monospacedDigit() }
                     HStack {
-                        Picker("Show", selection: $from) { Text("100 MB or more").tag(100); Text("500 MB or more").tag(500); Text("1 GB or more").tag(1000) }.labelsHidden().fixedSize()
-                        Picker("Sort", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }.labelsHidden().fixedSize()
+                        Choose(title: "Show", pick: $from, all: [(100, "100 MB or more"), (500, "500 MB or more"), (1000, "1 GB or more")])
+                        Choose(title: "Sort", pick: $order, all: Order.allCases.map { ($0, $0.rawValue) })
                         Spacer()
                         DescribeButton(title: "Ask Claude what these are", missing: open.contains { m.notes[$0.id] == nil }) { await m.describeFiles() }
                     }
                     if let e = m.describeError { Text(e).foregroundStyle(.secondary) }
-                    if open.isEmpty { Text(kept.isEmpty ? "No file of yours is this large." : "You have decided on every file here.").font(.title3).foregroundStyle(.secondary) }
-                    LazyVStack(spacing: 0) { ForEach(open) { BigRow(file: $0); Divider().padding(.leading, 98) } }
-                    if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt also refuses to remove a folder that holds one of them.", bytes: sum(kept), open: false) { ForEach(kept) { BigRow(file: $0); Divider().padding(.leading, 98) } } }
-                    if !part.isEmpty { Fold(title: "Part of something bigger", detail: "Removing one of these alone would break what it belongs to. Look at the whole thing instead.", bytes: sum(part), open: false) { ForEach(part) { HeldRow(file: $0); Divider() } } }
-                    if !locked.isEmpty { Fold(title: "Silt leaves these alone", detail: "Apps and tools you use depend on them.", bytes: sum(locked), open: false) { ForEach(locked) { HeldRow(file: $0); Divider() } } }
+                    if open.isEmpty { Text(kept.isEmpty ? "No file of yours is this large." : "You have decided on every file here.").font(.ui(17)).foregroundStyle(.secondary) }
+                    if !open.isEmpty { LazyVStack(spacing: 0) { ForEach(open) { BigRow(file: $0) } }.box() }
+                    if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt also refuses to remove a folder that holds one of them.", bytes: sum(kept), open: false) { ForEach(kept) { BigRow(file: $0) } } }
+                    if !part.isEmpty { Fold(title: "Part of something bigger", detail: "Removing one of these alone would break what it belongs to. Look at the whole thing instead.", bytes: sum(part), open: false) { ForEach(part) { HeldRow(file: $0) } } }
+                    if !locked.isEmpty { Fold(title: "Silt leaves these alone", detail: "Apps and tools you use depend on them.", bytes: sum(locked), open: false) { ForEach(locked) { HeldRow(file: $0) } } }
                 }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
             }
         }
@@ -130,19 +130,18 @@ struct BigRow: View {
                 HStack(spacing: 14) {
                     Thumb(path: file.path, size: CGSize(width: 84, height: 54))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(file.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Text(file.name).font(.ui(15, .semibold)).lineLimit(1).truncationMode(.middle)
                         Text(m.notes[file.id]?.what ?? file.item?.what ?? "").lineLimit(2).multilineTextAlignment(.leading)
-                        Text(facts).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        if let n = extra { Text(n).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle) }
+                        Text(facts).font(.ui(13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        if let n = extra { Text(n).font(.ui(13, .semibold)).lineLimit(1).truncationMode(.middle) }
                     }.layoutPriority(1)
                     Spacer(minLength: 8)
-                    Text(file.bytes.sizeText).font(.title3.weight(.semibold)).monospacedDigit().fixedSize().layoutPriority(2)
+                    Text(file.bytes.sizeText).font(.ui(17, .semibold)).monospacedDigit().fixedSize().layoutPriority(2)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Choice(id: file.id, bytes: file.bytes, item: file.item).frame(width: 132, alignment: .trailing)
+            Choice(id: file.id, bytes: file.bytes, item: file.item).frame(width: 160, alignment: .trailing)
         }
-        .padding(.vertical, 10)
-        .background(m.focus?.path == file.path ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.vertical, 10).line(on: m.focus?.path == file.path)
         .contextMenu { RevealButton(path: file.path) }
     }
     var facts: String {
@@ -163,12 +162,12 @@ struct HeldRow: View {
             FileIcon(path: file.path, size: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(file.name).lineLimit(1).truncationMode(.middle)
-                Text(file.holder.map { "Belongs to \($0.title)" } ?? place(file.path, m)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(file.holder.map { "Belongs to \($0.title)" } ?? place(file.path, m)).font(.ui(13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }.layoutPriority(1)
             Spacer(minLength: 8)
-            Text(file.bytes.sizeText).monospacedDigit().fontWeight(.medium).fixedSize().layoutPriority(2)
-            if let h = file.holder { Button(file.standing == .part ? "Look at all of it" : "Why") { m.focus = h }.frame(width: 118, alignment: .trailing) } else { Color.clear.frame(width: 118, height: 1) }
-        }.padding(.vertical, 7)
+            Text(file.bytes.sizeText).monospacedDigit().font(.ui(14, .semibold)).fixedSize().layoutPriority(2)
+            if let h = file.holder { Button(file.standing == .part ? "Look at all of it" : "Why") { m.focus = h }.frame(width: 130, alignment: .trailing) } else { Color.clear.frame(width: 130, height: 1) }
+        }.padding(.vertical, 7).line()
     }
 }
 
@@ -208,14 +207,14 @@ struct SetsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     PageTitle(title: "Many small files", detail: "No single file here is large, but together they are. Look through a folder and pick what can go, or decide on all of it at once.") {
-                        Text(sum(mine).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit()
+                        Text(sum(mine).sizeText).font(.ui(28, .bold)).monospacedDigit()
                     }
-                    if mine.isEmpty { Text("Nothing left to decide in your own folders.").font(.title3).foregroundStyle(.secondary) }
-                    LazyVStack(spacing: 0) { ForEach(mine) { SetRow(set: $0); Divider().padding(.leading, 98) } }
-                    if !code.isEmpty { Fold(title: "Inside your projects", detail: "Your code may use these files. Silt warns you when git keeps track of them.", bytes: sum(code), open: false) { ForEach(code) { SetRow(set: $0); Divider().padding(.leading, 98) } } }
-                    if !caches.isEmpty { Fold(title: "Files that programs make again", detail: "Temporary files and installed packages. One decision covers each folder.", bytes: sum(caches), open: false) { ForEach(caches) { SetRow(set: $0); Divider().padding(.leading, 98) } } }
-                    if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt asks again only if one grows by a fifth.", bytes: sum(kept), open: false) { ForEach(kept) { SetRow(set: $0); Divider().padding(.leading, 98) } } }
-                    if !locked.isEmpty { Fold(title: "Inside apps you use", detail: "Remove these in the app itself. Choose How to see the steps.", bytes: sum(locked), open: false) { ForEach(locked) { SetRow(set: $0); Divider().padding(.leading, 98) } } }
+                    if mine.isEmpty { Text("Nothing left to decide in your own folders.").font(.ui(17)).foregroundStyle(.secondary) }
+                    if !mine.isEmpty { LazyVStack(spacing: 0) { ForEach(mine) { SetRow(set: $0) } }.box() }
+                    if !code.isEmpty { Fold(title: "Inside your projects", detail: "Your code may use these files. Silt warns you when git keeps track of them.", bytes: sum(code), open: false) { ForEach(code) { SetRow(set: $0) } } }
+                    if !caches.isEmpty { Fold(title: "Files that programs make again", detail: "Temporary files and installed packages. One decision covers each folder.", bytes: sum(caches), open: false) { ForEach(caches) { SetRow(set: $0) } } }
+                    if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt asks again only if one grows by a fifth.", bytes: sum(kept), open: false) { ForEach(kept) { SetRow(set: $0) } } }
+                    if !locked.isEmpty { Fold(title: "Inside apps you use", detail: "Remove these in the app itself. Choose How to see the steps.", bytes: sum(locked), open: false) { ForEach(locked) { SetRow(set: $0) } } }
                 }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
             }
         }
@@ -232,26 +231,26 @@ struct SetRow: View {
                 HStack(spacing: 14) {
                     Samples(set: set)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(set.sort == .cache ? set.item?.title ?? set.title : set.title).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Text(set.sort == .cache ? set.item?.title ?? set.title : set.title).font(.ui(15, .semibold)).lineLimit(1).truncationMode(.middle)
                         Text("\(set.makeup), about \(set.average.sizeText) each").lineLimit(1)
-                        Text(set.keeper.map { "Belongs to \($0.title)" } ?? m.inv?.short(set.path) ?? set.path).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        if set.otherBytes > set.bytes / 20, set.keeper == nil { Text("The folder also holds \(set.otherBytes.sizeText) of other files").font(.callout.weight(.medium)).lineLimit(1) }
+                        Text(set.keeper.map { "Belongs to \($0.title)" } ?? m.inv?.short(set.path) ?? set.path).font(.ui(13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        if set.otherBytes > set.bytes / 20, set.keeper == nil { Text("The folder also holds \(set.otherBytes.sizeText) of other files").font(.ui(13, .semibold)).lineLimit(1) }
                     }.layoutPriority(1)
                     Spacer(minLength: 8)
-                    Text(set.bytes.sizeText).font(.title3.weight(.semibold)).monospacedDigit().fixedSize().layoutPriority(2)
+                    Text(set.bytes.sizeText).font(.ui(17, .semibold)).monospacedDigit().fixedSize().layoutPriority(2)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             HStack(spacing: 6) {
                 if let k = set.keeper { Button("How") { m.focus = k } }
-                else if set.sort == .cache { if let i = set.item { let on = m.covered(i.path); Button(on ? "On the list" : "Remove") { on ? m.drop([i]) : m.add([i]) }.tint(on ? .leaving : nil) } }
+                else if set.sort == .cache { if let i = set.item { let on = m.covered(i.path); Button(on ? "On the list" : "Remove") { on ? m.drop([i]) : m.add([i]) }.buttonStyle(.onList(on)) } }
                 else {
                     if !m.decisions.settled(set.id, bytes: set.bytes), set.item.map({ !m.covered($0.path) }) ?? true { Button("Look through") { look() } }
                     if set.loose, !m.decisions.settled(set.id, bytes: set.bytes) { Button("Keep") { m.keep(set.id, bytes: set.bytes) } }
                     else { Choice(id: set.id, bytes: set.bytes, item: set.item) }
                 }
-            }.frame(width: 238, alignment: .trailing)
+            }.frame(width: 272, alignment: .trailing)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 10).line()
         .contextMenu {
             RevealButton(path: set.path)
             Button("Show on the map") { m.mapPath = set.path; m.page = .map }
@@ -289,17 +288,17 @@ struct SetDetail: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Button { m.openSet = nil } label: { Label("Many small files", systemImage: "chevron.left") }.buttonStyle(.plain).foregroundStyle(.secondary)
                     PageTitle(title: set.title, detail: files.map { "\($0.count.formatted()) file\($0.count == 1 ? "" : "s") in \(m.inv?.short(set.path) ?? set.path). Click the ones you do not need." } ?? "Reading the folder") {
-                        Text((files?.reduce(Int64(0)) { $0 + $1.bytes } ?? set.bytes).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit()
+                        Text((files?.reduce(Int64(0)) { $0 + $1.bytes } ?? set.bytes).sizeText).font(.ui(28, .bold)).monospacedDigit()
                     }
                     if let files {
                         filters(files)
                         if set.sort == .media {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 128, maximum: 180), spacing: 12)], spacing: 14) { ForEach(shown) { tile($0) } }
-                        } else { LazyVStack(spacing: 0) { ForEach(shown) { line($0); Divider().padding(.leading, 70) } } }
+                        } else { LazyVStack(spacing: 0) { ForEach(shown) { line($0) } }.box() }
                     } else { ProgressView().controlSize(.small) }
                 }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
             }
-            Divider()
+            Rectangle().fill(Theme.line).frame(height: 1)
             bar(shown)
         }
         .quickLookPreview($look)
@@ -324,17 +323,11 @@ struct SetDetail: View {
         let years = Dictionary(grouping: files, by: Self.year).map { ($0.key, $0.value.count, $0.value.reduce(Int64(0)) { $0 + $1.bytes }) }.sorted { $0.0 > $1.0 }
         let kinds = Dictionary(grouping: files, by: Self.ending).map { ($0.key, $0.value.count, $0.value.reduce(Int64(0)) { $0 + $1.bytes }) }.sorted { $0.2 > $1.2 }
         return HStack {
-            Picker("Year", selection: $year) {
-                Text("Every year").tag(Int?.none)
-                ForEach(years, id: \.0) { y, n, b in Text("\(String(y)): \(n.formatted()) files, \(b.sizeText)").tag(Int?.some(y)) }
-            }.labelsHidden().fixedSize()
+            Choose(title: "Year", pick: $year, all: [(Int?.none, "Every year")] + years.map { y, n, b in (y, "\(String(y)): \(n.formatted()) files, \(b.sizeText)") })
             if kinds.count > 1 {
-                Picker("Kind", selection: $ending) {
-                    Text("Every kind").tag(String?.none)
-                    ForEach(kinds.prefix(12), id: \.0) { k, n, b in Text("\(k): \(n.formatted()) files, \(b.sizeText)").tag(String?.some(k)) }
-                }.labelsHidden().fixedSize()
+                Choose(title: "Kind", pick: $ending, all: [(String?.none, "Every kind")] + kinds.prefix(12).map { k, n, b in (k, "\(k): \(n.formatted()) files, \(b.sizeText)") })
             }
-            Picker("Sort", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }.labelsHidden().fixedSize()
+            Choose(title: "Sort", pick: $order, all: Order.allCases.map { ($0, $0.rawValue) })
             Spacer()
         }
     }
@@ -346,15 +339,15 @@ struct SetDetail: View {
         return VStack(alignment: .leading, spacing: 4) {
             Button { toggle(f) } label: {
                 Thumb(path: f.path, size: CGSize(width: 128, height: 96)).frame(maxWidth: .infinity).opacity(listed ? 0.4 : 1)
-                    .overlay(alignment: .topTrailing) { if on || listed { Image(systemName: "checkmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, Color.leaving).padding(6) } }
-                    .overlay { if on { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.leaving, lineWidth: 3).frame(width: 128, height: 96) } }
+                    .overlay(alignment: .topTrailing) { if on || listed { Image(systemName: "checkmark.circle.fill").font(.ui(17)).symbolRenderingMode(.palette).foregroundStyle(.white, Color.leaving).padding(6) } }
+                    .overlay { if on { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.leaving, lineWidth: 3).frame(width: 128, height: 96) } }
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(listed).accessibilityLabel(f.name).accessibilityAddTraits(on ? .isSelected : [])
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(f.name).lineLimit(1).truncationMode(.middle)
                     Text(listed ? "On the list" : "\(f.bytes.sizeText), \(f.date.formatted(.dateTime.month(.abbreviated).year()))").foregroundStyle(.secondary).lineLimit(1)
-                }.font(.caption)
+                }.font(.ui(12))
                 Spacer(minLength: 0)
                 Button { m.peek(f.path) { look = $0 } } label: { if m.fetching == f.path { ProgressView().controlSize(.mini) } else { Image(systemName: "eye") } }.buttonStyle(.plain).foregroundStyle(.secondary).help("Look at it").accessibilityLabel("Look at \(f.name)")
             }.padding(.horizontal, 4)
@@ -371,15 +364,15 @@ struct SetDetail: View {
                     FileIcon(path: f.path, size: 26)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(f.name).lineLimit(1).truncationMode(.middle)
-                        Text(listed ? "On the list" : sub(f)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(listed ? "On the list" : sub(f)).font(.ui(13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }.layoutPriority(1)
                     Spacer(minLength: 8)
-                    Text(day(f.date)).font(.callout).foregroundStyle(.secondary)
-                    Text(f.bytes.sizeText).monospacedDigit().fontWeight(.medium).frame(width: 76, alignment: .trailing)
+                    Text(day(f.date)).font(.ui(13)).foregroundStyle(.secondary)
+                    Text(f.bytes.sizeText).monospacedDigit().font(.ui(14, .semibold)).frame(width: 76, alignment: .trailing)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(listed).accessibilityAddTraits(on ? .isSelected : [])
             Button { m.peek(f.path) { look = $0 } } label: { if m.fetching == f.path { ProgressView().controlSize(.mini) } else { Image(systemName: "eye") } }.buttonStyle(.plain).foregroundStyle(.secondary).help("Look at it").accessibilityLabel("Look at \(f.name)")
-        }.padding(.vertical, 6)
+        }.padding(.vertical, 7).line()
         .contextMenu { RevealButton(path: f.path) }
     }
     func sub(_ f: SetFile) -> String { let p = String((f.path as NSString).deletingLastPathComponent.dropFirst(set.path.count + 1)); return p.isEmpty ? Self.ending(f) : p }
@@ -390,7 +383,7 @@ struct SetDetail: View {
             Button(all ? "Pick none" : "Pick all \(free.count.formatted()) shown") { if all { picked = [] } else { picked.formUnion(free.map(\.id)) } }.disabled(free.isEmpty)
             Spacer()
             Text(chosen.isEmpty ? "Nothing picked yet" : "\(chosen.count.formatted()) picked, \(chosen.reduce(Int64(0)) { $0 + $1.bytes }.sizeText)").foregroundStyle(.secondary).monospacedDigit()
-            Button("Add to list") { let c = chosen; picked = []; Task { await m.add(c, from: set) } }.buttonStyle(.borderedProminent).tint(.leaving).disabled(chosen.isEmpty)
+            Button("Add to list") { let c = chosen; picked = []; Task { await m.add(c, from: set) } }.buttonStyle(.leave).disabled(chosen.isEmpty)
         }.padding(.horizontal, 28).padding(.vertical, 12)
     }
 }
@@ -415,25 +408,25 @@ struct AppsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     PageTitle(title: unused.isEmpty ? "Apps" : "\(unused.count) apps you may not need", detail: (start.map { "\(m.here.capitalized(first: true))'s record of what you open starts on \(day($0)). " } ?? "") + (m.onPhone ? "Sizes include what each app saved." : "Silt also looks at when each app last saved something.")) {
-                        Text(total(unused).sizeText).font(.system(size: 26, weight: .bold)).monospacedDigit()
+                        Text(total(unused).sizeText).font(.ui(28, .bold)).monospacedDigit()
                     }
                     ForEach(m.leftBehind) { u in
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) { Text("\(u.item.title) is gone").font(.headline); Text("It left \(u.dataBytes.sizeText) of its own data behind.").foregroundStyle(.secondary) }
+                            VStack(alignment: .leading, spacing: 2) { Text("\(u.item.title) is gone").font(.ui(15, .semibold)); Text("It left \(u.dataBytes.sizeText) of its own data behind.").foregroundStyle(.secondary) }
                             Spacer()
                             Button("Add its data to the list") { m.add(u.data); m.leftBehind.removeAll { $0.id == u.id } }
                             Button("Leave it") { m.leftBehind.removeAll { $0.id == u.id } }
-                        }.padding(14).background(.quinary, in: RoundedRectangle(cornerRadius: 10))
+                        }.padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
                     }
                     DescribeButton(title: "Ask Claude what these are for", missing: open.contains { $0.group != .used && m.notes[$0.id] == nil }) { await m.describeApps() }
                     if let e = m.describeError { Text(e).foregroundStyle(.secondary) }
                     ForEach(Self.groups, id: \.0) { g, title, detail in
                         let list = open.filter { $0.group == g }
-                        if !list.isEmpty { Fold(title: title, detail: detail, bytes: total(list), open: g == .never || g == .tried || g == .quiet) { ForEach(list) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
+                        if !list.isEmpty { Fold(title: title, detail: detail, bytes: total(list), open: g == .never || g == .tried || g == .quiet) { ForEach(list) { AppRow(use: $0) } } }
                     }
-                    if !links.isEmpty { Fold(title: "Website shortcuts", detail: "Small apps Chrome made to open one website. Removing one does not touch the website or your account.", bytes: total(links), open: false) { ForEach(links) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
-                    if !theirs.isEmpty { Fold(title: "Came with the phone", detail: "Parts of Android and Samsung's software. Silt does not remove these.", bytes: total(theirs), open: false) { ForEach(theirs) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
-                    if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt does not ask about them again.", bytes: total(kept), open: false) { ForEach(kept) { AppRow(use: $0); Divider().padding(.leading, 52) } } }
+                    if !links.isEmpty { Fold(title: "Website shortcuts", detail: "Small apps Chrome made to open one website. Removing one does not touch the website or your account.", bytes: total(links), open: false) { ForEach(links) { AppRow(use: $0) } } }
+                    if !theirs.isEmpty { Fold(title: "Came with the phone", detail: "Parts of Android and Samsung's software. Silt does not remove these.", bytes: total(theirs), open: false) { ForEach(theirs) { AppRow(use: $0) } } }
+                    if !kept.isEmpty { Fold(title: "You keep these", detail: "Silt does not ask about them again.", bytes: total(kept), open: false) { ForEach(kept) { AppRow(use: $0) } } }
                 }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in m.checkHanded() }
@@ -451,30 +444,30 @@ struct AppRow: View {
                 HStack(spacing: 14) {
                     FileIcon(path: use.id, size: 38)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(use.item.title).font(.headline).lineLimit(1)
+                        Text(use.item.title).font(.ui(15, .semibold)).lineLimit(1)
                         if let n = m.notes[use.id] { Text(n.what).lineLimit(2).multilineTextAlignment(.leading) }
-                        Text(evidence(use)).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                        if m.handed.contains(use.id) { Text("In Finder, press Command-Delete and enter your password. Then come back here.").font(.callout.weight(.medium)) }
+                        Text(evidence(use)).font(.ui(13)).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                        if m.handed.contains(use.id) { Text("In Finder, press Command-Delete and enter your password. Then come back here.").font(.ui(13, .semibold)) }
                     }.layoutPriority(1)
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(use.item.bytes.sizeText).font(.title3.weight(.semibold)).monospacedDigit()
-                        if let a = use.phone, a.data >= 1_000_000 { Text("\(a.data.sizeText) of it is data").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
-                        if use.dataBytes > 0 { Text("and \(use.dataBytes.sizeText) of data").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
+                        Text(use.item.bytes.sizeText).font(.ui(17, .semibold)).monospacedDigit()
+                        if let a = use.phone, a.data >= 1_000_000 { Text("\(a.data.sizeText) of it is data").font(.ui(13)).foregroundStyle(.secondary).monospacedDigit() }
+                        if use.dataBytes > 0 { Text("and \(use.dataBytes.sizeText) of data").font(.ui(13)).foregroundStyle(.secondary).monospacedDigit() }
                     }.fixedSize().layoutPriority(2)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            controls.frame(width: 196, alignment: .trailing)
+            controls.frame(width: 214, alignment: .trailing)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 10).line(on: m.focus?.path == use.id)
         .contextMenu { RevealButton(path: use.id); if use.phone == nil { Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: use.id)) } } }
     }
 
     @ViewBuilder var controls: some View {
         if m.decisions.settled(use.id, bytes: 0) { Button("Ask me again") { m.askAgain(use.id) } }
         else if use.item.verdict == .keep { Button("Why Silt keeps it") { m.focus = use.item } }
-        else if use.phone != nil, let d = m.basket.first(where: { $0.path == use.id + "/data" }) { Button("Data on the list") { m.drop([d]) }.tint(.leaving).help("Take it off the list") }
-        else if m.covered(use.id) { Button("On the list") { m.drop([use.item] + use.data) }.tint(.leaving).help("Take it off the list") }
+        else if use.phone != nil, let d = m.basket.first(where: { $0.path == use.id + "/data" }) { Button("Data on the list") { m.drop([d]) }.buttonStyle(.onList()).help("Take it off the list") }
+        else if m.covered(use.id) { Button("On the list") { m.drop([use.item] + use.data) }.buttonStyle(.onList()).help("Take it off the list") }
         else {
             HStack(spacing: 6) {
                 Button("Keep") { m.keep(use.id, bytes: 0) }

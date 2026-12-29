@@ -6,6 +6,7 @@ import SwiftUI
     @StateObject private var phone = Model(onPhone: true)
     @State private var onPhone = ProcessInfo.processInfo.environment["SILT_PHONE"] != nil
     private var m: Model { onPhone ? phone : mac }
+    init() { Theme.loadFonts() }
     var body: some Scene {
         Window("Silt", id: "main") {
             Root(onPhone: $onPhone).environmentObject(m).environment(\.pickPhone) { onPhone = true }.frame(minWidth: 1080, idealWidth: 1400, minHeight: 640, idealHeight: 880)
@@ -23,6 +24,7 @@ import SwiftUI
                 .task(id: onPhone) { if onPhone { await phone.watch() } else { mac.start() } }
         }
         .defaultSize(width: 1400, height: 880)
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appSettings) { Button("Settings\u{2026}") { m.setup = true }.keyboardShortcut(",") }
@@ -34,52 +36,18 @@ import SwiftUI
 struct Root: View {
     @EnvironmentObject var m: Model
     @Binding var onPhone: Bool
-    @State private var side = true
+    @AppStorage("showsSidebar") private var bar = true
+    @AppStorage("showsDetails") private var side = true
+    @FocusState private var list: Bool
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { m.page }, set: { if let p = $0, p != m.page { m.page = p; m.focus = nil; m.openSet = nil } })) {
-                Label("Overview", systemImage: "internaldrive").tag(Page.overview)
-                Label("Ask", systemImage: "sparkle.magnifyingglass").tag(Page.ask)
-                Label("Map", systemImage: "square.split.2x2").tag(Page.map)
-                row("Removed", "trash", m.removed.isEmpty ? nil : m.removed.reduce(0) { $0 + $1.bytes }).tag(Page.removed)
-                Section("Decide") {
-                    row("Large files", "doc", m.toDecide.reduce(0) { $0 + $1.bytes }).tag(Page.big)
-                    row("Many small files", "square.stack.3d.up", m.setsToDecide.filter { !$0.inProject }.reduce(0) { $0 + $1.bytes }).tag(Page.sets)
-                    row("Unused apps", "square.grid.2x2", m.appsToDecide.reduce(0) { $0 + $1.item.bytes + $1.dataBytes }).tag(Page.apps)
-                    row("Duplicates", "doc.on.doc", m.twins.map { $0.reduce(0) { $0 + $1.extra } }).tag(Page.twins)
-                }
-                if let inv = m.inv {
-                    Section(m.onPhone ? "On \(m.deviceName)" : "On this Mac") {
-                        ForEach(Category.sorted(inv).filter { !m.onPhone || inv.bytes($0) > 0 }) { c in
-                            HStack {
-                                Label { Text(c.name(m.onPhone)) } icon: { Image(systemName: c.icon(m.onPhone)).foregroundStyle(c.color) }
-                                Spacer(minLength: 6)
-                                Text(inv.bytes(c).sizeText).font(.callout).foregroundStyle(.secondary).monospacedDigit()
-                            }.tag(Page.category(c))
-                        }
-                    }
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 230, ideal: 262, max: 330)
-            .safeAreaInset(edge: .top) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Device", selection: $onPhone) { Text("Mac").tag(false); Text("Phone").tag(true) }.pickerStyle(.segmented).labelsHidden()
-                    if m.onPhone {
-                        let ready = m.links.filter { $0.state == .ready }
-                        if ready.count > 1 { Menu(m.deviceName) { ForEach(ready) { l in Button("\(l.model) (\(l.serial))") { m.use(l) } } }.fixedSize().disabled(m.scanning || m.removing) }
-                        if m.inv != nil, !m.connected { Label("Phone not connected", systemImage: "cable.connector.slash").font(.callout).foregroundStyle(.secondary) }
-                    }
-                }.padding(.horizontal, 12).padding(.vertical, 8)
-            }
-            .safeAreaInset(edge: .bottom) {
+        HStack(spacing: 0) {
+            if bar { Sidebar(onPhone: $onPhone, focused: $list); edge }
+            VStack(spacing: 0) {
                 HStack {
-                    Button(m.scanning ? "Scanning\u{2026}" : m.inv != nil ? "Scan again" : m.onPhone ? "Scan phone" : "Scan Mac") { m.scan() }.disabled(m.scanning || m.removing || !m.connected)
+                    toggle("sidebar.left", "Show or hide the sidebar", $bar).padding(.leading, bar ? 0 : 72)
                     Spacer()
-                    Button { m.setup = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings").help("Settings")
-                }.padding(12).background(.bar)
-            }
-        } detail: {
-            HStack(spacing: 0) {
+                    toggle("sidebar.right", "Show or hide details", $side)
+                }.padding(.horizontal, 12).frame(height: 40)
                 Group { if m.onPhone, m.inv == nil, !m.scanning, m.page != .removed || m.phone == nil { ConnectPage() } else { switch m.page {
                 case .overview: Overview()
                 case .ask: AskPage()
@@ -93,15 +61,98 @@ struct Root: View {
                 } } }
                 .id(m.onPhone)
                 .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                if side { Divider(); SidePanel().frame(width: 310) }
             }
-            .toolbar { ToolbarItem { Button { side.toggle() } label: { Image(systemName: "sidebar.right") }.help("Show or hide details").accessibilityLabel("Show or hide details") } }
+            if side { edge; SidePanel().frame(width: 312).background(Theme.card) }
         }
+        .ignoresSafeArea(edges: .top)
+        .onAppear { DispatchQueue.main.async { list = true } } // so the arrow keys move through the sidebar straight away
+        .look()
+        .background(Theme.ground)
         .sheet(isPresented: $m.reviewing) { Review() }
         .sheet(isPresented: $m.setup) { Setup(first: m.engineName.isEmpty) }
     }
-    func row(_ t: String, _ icon: String, _ b: Int64?) -> some View {
-        HStack { Label(t, systemImage: icon); Spacer(minLength: 6); if let b, b > 0 { Text(b.sizeText).font(.callout).foregroundStyle(.secondary).monospacedDigit() } }
+    private var edge: some View { Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea() }
+    private func toggle(_ icon: String, _ what: String, _ on: Binding<Bool>) -> some View {
+        Button { on.wrappedValue.toggle() } label: { Image(systemName: icon).font(.system(size: 15)).foregroundStyle(Theme.soft).frame(width: 30, height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).help(what).accessibilityLabel(what)
+    }
+}
+
+extension View {
+    /// The fonts, colours and buttons every page starts from.
+    func look() -> some View { font(.ui(14)).foregroundStyle(Theme.ink, Theme.soft, Theme.faint).buttonStyle(.soft).menuStyle(.button).tint(Theme.act) }
+    func sheetLook() -> some View { look().background(Theme.ground) }
+}
+
+struct Sidebar: View {
+    @EnvironmentObject var m: Model
+    @Binding var onPhone: Bool
+    var focused: FocusState<Bool>.Binding
+
+    private var kinds: [Category] { m.inv.map { inv in Category.sorted(inv).filter { !m.onPhone || inv.bytes($0) > 0 } } ?? [] }
+    private var pages: [Page] { [.overview, .ask, .map, .removed, .big, .sets, .apps, .twins] + kinds.map { .category($0) } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42).accessibilityHidden(true); Text("Silt").font(.ui(19, .bold)) }.padding(.leading, 2).padding(.top, 42).padding(.bottom, 10)
+            Segments(pick: $onPhone, all: [(false, "Mac"), (true, "Phone")]).accessibilityLabel("Device")
+            if m.onPhone {
+                let ready = m.links.filter { $0.state == .ready }
+                if ready.count > 1 { Menu(m.deviceName) { ForEach(ready) { l in Button("\(l.model) (\(l.serial))") { m.use(l) } } }.fixedSize().disabled(m.scanning || m.removing).padding(.top, 8) }
+                if m.inv != nil, !m.connected { Label("Phone not connected", systemImage: "cable.connector.slash").font(.ui(13)).foregroundStyle(.secondary).padding(.top, 8).padding(.leading, 10) }
+            }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        row(.overview, "Overview", "internaldrive")
+                        row(.ask, "Ask", "sparkle.magnifyingglass")
+                        row(.map, "Map", "square.split.2x2")
+                        row(.removed, "Removed", "trash", m.removed.isEmpty ? nil : m.removed.reduce(0) { $0 + $1.bytes })
+                        heading("Decide")
+                        row(.big, "Large files", "doc", m.toDecide.reduce(0) { $0 + $1.bytes })
+                        row(.sets, "Many small files", "square.stack.3d.up", m.setsToDecide.filter { !$0.inProject }.reduce(0) { $0 + $1.bytes })
+                        row(.apps, "Unused apps", "square.grid.2x2", m.appsToDecide.reduce(0) { $0 + $1.item.bytes + $1.dataBytes })
+                        row(.twins, "Duplicates", "doc.on.doc", m.twins.map { $0.reduce(0) { $0 + $1.extra } })
+                        if let inv = m.inv {
+                            heading(m.onPhone ? "On \(m.deviceName)" : "On this Mac")
+                            ForEach(kinds) { c in row(.category(c), c.name(m.onPhone), c.icon(m.onPhone), inv.bytes(c), color: c.ink) }
+                        }
+                    }.padding(.vertical, 8)
+                }
+                .scrollIndicators(.never)
+                .focusable().focused(focused).focusEffectDisabled()
+                .onKeyPress(.upArrow) { step(-1, reader) }.onKeyPress(.downArrow) { step(1, reader) }
+            }
+            if m.page != .overview, m.disk.total > 1 {
+                HStack(spacing: 12) {
+                    Dial(part: m.full, size: 62)
+                    VStack(alignment: .leading, spacing: 0) { Text("\(m.disk.free.sizeText) free").font(.ui(14, .bold)); Text("of \(m.disk.total.sizeText)").font(.ui(13)).foregroundStyle(.secondary) }.lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }.padding(.horizontal, 12).padding(.vertical, 10).slab(18).padding(.vertical, 10)
+            }
+            HStack(spacing: 8) {
+                Button { m.scan() } label: { Label(m.scanning ? "Scanning\u{2026}" : m.inv != nil ? "Scan again" : m.onPhone ? "Scan phone" : "Scan Mac", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }.disabled(m.scanning || m.removing || !m.connected)
+                Button { m.setup = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings").help("Settings")
+            }
+        }
+        .padding(.horizontal, 12).padding(.bottom, 14).frame(width: 264).background(Theme.card)
+    }
+
+    private func go(_ p: Page) { if p != m.page { m.page = p; m.focus = nil; m.openSet = nil } }
+    private func step(_ by: Int, _ reader: ScrollViewProxy) -> KeyPress.Result {
+        let all = pages; guard let i = all.firstIndex(of: m.page), all.indices.contains(i + by) else { return .ignored }
+        go(all[i + by]); reader.scrollTo(all[i + by]); return .handled
+    }
+    private func heading(_ t: String) -> some View { Text(t).font(.ui(13, .semibold)).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
+    private func row(_ p: Page, _ title: String, _ icon: String, _ bytes: Int64? = nil, color: Color? = nil) -> some View {
+        let on = m.page == p
+        return Button { go(p); focused.wrappedValue = true } label: {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 14)).foregroundStyle(color ?? (on ? Theme.ink : Theme.soft)).frame(width: 20)
+                Text(title).font(.ui(14, .semibold)).foregroundStyle(on ? Theme.ink : Theme.soft).lineLimit(1)
+                Spacer(minLength: 4)
+                if let bytes, bytes > 0 { Text(bytes.sizeText).font(.ui(13)).foregroundStyle(on ? Theme.ink : Theme.soft).monospacedDigit().fixedSize() }
+            }.padding(.horizontal, 10).frame(height: 32).background(on ? Theme.press : .clear, in: RoundedRectangle(cornerRadius: 11)).contentShape(Rectangle())
+        }.buttonStyle(.plain).id(p).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -119,6 +170,7 @@ enum Snapshots {
     @MainActor static func runIfAsked(_ m: Model) {
         guard let dir = ProcessInfo.processInfo.environment["SILT_SNAP"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let look = ProcessInfo.processInfo.environment["SILT_LOOK"] { NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua) }
         func shot(_ name: String, _ w: NSWindow? = nil) async { await Self.shot(dir, name, w) }
         Task {
             if m.setup { try? await Task.sleep(nanoseconds: 800_000_000); await shot("0-setup", NSApp.windows.first { $0.sheetParent != nil }); m.engineName = "claude"; m.setup = false }
@@ -135,7 +187,10 @@ enum Snapshots {
             await shot("e-apps")
             m.reviewing = true; try? await Task.sleep(nanoseconds: 4_000_000_000); await shot("f-review", NSApp.windows.first { $0.sheetParent != nil }); m.reviewing = false
             m.basket = []; m.focus = nil; m.page = .overview; await shot("g-overview"); m.page = .removed; await shot("h-removed"); m.page = .category(.dev); await shot("i-dev")
-            if ProcessInfo.processInfo.environment["SILT_QUICK"] != nil { exit(0) }
+            if ProcessInfo.processInfo.environment["SILT_QUICK"] != nil {
+                m.page = .map; await shot("j-map"); m.page = .twins; await shot("k-twins"); m.page = .ask; await shot("l-ask")
+                m.setup = true; try? await Task.sleep(nanoseconds: 800_000_000); await shot("m-setup", NSApp.windows.first { $0.sheetParent != nil }); exit(0)
+            }
             m.page = .map; if let i = m.inv?.items.first(where: { $0.isProject }) { m.focus = i }
             await shot("3-map")
             m.page = .category(.projects); await shot("4-projects")
@@ -165,6 +220,7 @@ enum Snapshots {
     @MainActor static func phone(_ m: Model) {
         guard let dir = ProcessInfo.processInfo.environment["SILT_SNAP"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let look = ProcessInfo.processInfo.environment["SILT_LOOK"] { NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua) }
         Task {
             try? await Task.sleep(nanoseconds: 1_000_000_000); m.setup = false; await shot(dir, "p0-looking")
             while m.connection != .ready { try? await Task.sleep(nanoseconds: 300_000_000) }

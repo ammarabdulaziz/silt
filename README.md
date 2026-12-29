@@ -11,6 +11,7 @@ A disk cleaner for your Mac, and for an Android phone plugged into it, that expl
 - `scripts/checks.sh phone-moves <serial>` checks removing and putting back on a phone, using only files it makes itself. **Adding a package name also clears every app's temporary files, clears that app's data and uninstalls it**, so use a test phone and a test app for that.
 - `SILT_PHONE=<serial> scripts/snap.sh` pictures the phone pages into `build/snap-<serial>`.
 - `scripts/apk.sh` builds the Android app into `build/Silt.apk`. `scripts/apk.sh test` runs its checks. `scripts/apk.sh install` also puts it on the connected phone. It needs Java 17 and the Android SDK.
+- `scripts/release.sh` builds both downloads into `dist/`. The page for them is ammarabdulaziz.com/apps/silt, and the files go in the public `silt-releases` repo, because this one is private.
 - `scripts/helper.sh` rebuilds `Resources/phone.jar` from `phone/Helper.java`. It needs Java and the Android SDK, and only matters after changing that file.
 
 ## How it works
@@ -26,6 +27,10 @@ A disk cleaner for your Mac, and for an Android phone plugged into it, that expl
 5. `AI.swift` sends names, paths, sizes and dates to the chosen model for plans, answers and explanations. It never sends file contents. Answers can only point at things Silt measured.
 6. `Guardrail.swift` decides what may be removed. The AI can't change it. Every item is checked again right before it moves.
 7. `Remover.swift` moves things to the Trash, and can put them back.
+
+## The look
+
+Both apps share one look, called graphite: `Sources/Silt/Theme.swift` on the Mac and `Style.kt` on Android. Change a colour in both. The dark panel at the top has a straight bottom edge. Red means only "about to be removed". The font is Urbanist, under the licence in `Resources/fonts/OFL.txt`.
 
 ## The phone
 

@@ -12,22 +12,25 @@ extension Color {
 }
 
 extension Category {
-    var color: Color {
+    var color: Color { Color(hex) }
+    /// For symbols, which need to stand out from the dark ground.
+    var ink: Color { Color(light: hex, dark: [16, 8, 0].reduce(0) { let v = hex >> $1 & 255; return $0 | (v + (255 - v) * 38 / 100) << $1 }) }
+    var hex: UInt32 {
         switch self {
-        case .projects: return Color(0x3F6FC2)
-        case .video: return Color(0x7E57A8)
-        case .photos: return Color(0xA85B8C)
-        case .audio: return Color(0x5F8238)
-        case .documents: return Color(0x8A7A4B)
-        case .installers: return Color(0xAD7A1F)
-        case .chats: return Color(0x24877A)
-        case .browsers: return Color(0x2A7FA3)
-        case .models: return Color(0x5C5FB5)
-        case .dev: return Color(0x4F6F7D)
-        case .apps: return Color(0x6B7A8C)
-        case .appData: return Color(0x7D6C60)
-        case .backups: return Color(0x8E6238)
-        case .system: return Color(0x707070)
+        case .projects: return 0x3F6FC2
+        case .video: return 0x7E57A8
+        case .photos: return 0xA85B8C
+        case .audio: return 0x5F8238
+        case .documents: return 0x8A7A4B
+        case .installers: return 0xAD7A1F
+        case .chats: return 0x24877A
+        case .browsers: return 0x2A7FA3
+        case .models: return 0x5C5FB5
+        case .dev: return 0x4F6F7D
+        case .apps: return 0x6B7A8C
+        case .appData: return 0x7D6C60
+        case .backups: return 0x8E6238
+        case .system: return 0x707070
         }
     }
     var icon: String {
@@ -88,7 +91,7 @@ struct Preview: View {
     @State private var image: NSImage?
     var body: some View {
         Group {
-            if let image { Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 150).clipShape(RoundedRectangle(cornerRadius: 6)) }
+            if let image { Image(nsImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14)).frame(maxHeight: 180) }
             else { FileIcon(path: path, size: 56) }
         }
         .task(id: path) {
@@ -134,19 +137,18 @@ struct ItemRow: View {
                     if showsIcon { FileIcon(path: item.path, size: 26) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title ?? item.title).lineLimit(1).truncationMode(.middle)
-                        Text(m.inv?.short(item.path) ?? item.path).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        if let n = item.note { Text(n).font(.callout.weight(.medium)).lineLimit(1) }
+                        Text(m.inv?.short(item.path) ?? item.path).font(.ui(13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        if let n = item.note { Text(n).font(.ui(13, .semibold)).lineLimit(1) }
                     }.layoutPriority(1)
                     Spacer(minLength: 12)
                     if item.verdict == .safe { Image(systemName: item.verdict.icon).foregroundStyle(.secondary).help(item.verdict.label).accessibilityLabel(item.verdict.label) }
-                    if let d = item.lastUsed { Text(ago(d)).font(.callout).foregroundStyle(.secondary).frame(width: 96, alignment: .trailing) } else { Color.clear.frame(width: 96, height: 1) }
-                    Text(item.bytes.sizeText).monospacedDigit().fontWeight(.medium).frame(width: 76, alignment: .trailing)
+                    if let d = item.lastUsed { Text(ago(d)).font(.ui(13)).foregroundStyle(.secondary).frame(width: 96, alignment: .trailing) } else { Color.clear.frame(width: 96, height: 1) }
+                    Text(item.bytes.sizeText).monospacedDigit().font(.ui(14, .semibold)).frame(width: 76, alignment: .trailing)
                 }
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
         }
-        .padding(.leading, indent).padding(.vertical, 6).padding(.horizontal, 10)
-        .background(m.focus?.path == item.path ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.leading, indent).padding(.vertical, 7).line(on: m.focus?.path == item.path)
         .contextMenu {
             RevealButton(path: item.path)
             Button("Show on the map") { m.mapPath = item.isFolder ? item.path : (item.path as NSString).deletingLastPathComponent; m.page = .map }
@@ -160,7 +162,7 @@ struct PageTitle<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 26, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(title).font(.ui(28, .bold)).lineLimit(1).minimumScaleFactor(0.6)
                 Text(detail).foregroundStyle(.secondary).frame(maxWidth: 620, alignment: .leading)
             }
             Spacer(minLength: 16)

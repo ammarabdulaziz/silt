@@ -63,7 +63,7 @@ struct ConnectPage: View {
                     PageTitle(title: "The phone is not answering", detail: "Unplug the cable, unlock the phone and plug it in again.")
                 case .ready:
                     PageTitle(title: m.deviceName, detail: m.scanError ?? "\(m.disk.free.sizeText) free of \(m.disk.total.sizeText). A scan takes less than a minute and changes nothing.")
-                    Button(m.scanError == nil ? "Scan this phone" : "Try again") { m.scan() }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button(m.scanError == nil ? "Scan this phone" : "Try again") { m.scan() }.buttonStyle(.main).controlSize(.large)
                 }
             }.padding(28).frame(maxWidth: 980, alignment: .leading).frame(maxWidth: .infinity)
         }
@@ -71,7 +71,7 @@ struct ConnectPage: View {
     func steps(_ s: [String]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(s.enumerated()), id: \.offset) { n, t in
-                HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(n + 1)").font(.headline).monospacedDigit().foregroundStyle(.secondary); Text(t).font(.title3).textSelection(.enabled) }
+                HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(n + 1)").font(.ui(15, .semibold)).monospacedDigit().foregroundStyle(.secondary); Text(t).font(.ui(17)).textSelection(.enabled) }
             }
         }
     }
